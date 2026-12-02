@@ -36,6 +36,11 @@ public static class UltimateRegistry
     public static byte[] IcbmBackdropVertex() => Vertex();
     public static IReadOnlyList<byte[]> IcbmBackdrop() => [new IcbmEarthBackdrop().ToSpirV()];
     /// <summary>Twelve overlay passes of the intercontinental-missile cinematic (back to front).</summary>
+    /// <summary>Phone tier: only the layers that carry the strike (no god rays, chroma fringe, speed streaks or film grade): keeps each frame inside the mobile GPU's time budget.</summary>
+    public static IReadOnlyList<byte[]> IcbmLight() => [
+        new IcbmEngineFlare().ToSpirV(), new IcbmPlasma().ToSpirV(), new IcbmBayAlarm().ToSpirV(), new IcbmShockwave().ToSpirV(),
+        new IcbmAftermath().ToSpirV(), new IcbmWhiteout().ToSpirV(), new IcbmReticle().ToSpirV(), new IcbmLetterbox().ToSpirV()];
+
     public static IReadOnlyList<byte[]> Icbm() => [
         new IcbmGodRays().ToSpirV(), new IcbmEngineFlare().ToSpirV(), new IcbmPlasma().ToSpirV(), new IcbmSpeedStreaks().ToSpirV(),
         new IcbmBayAlarm().ToSpirV(), new IcbmShockwave().ToSpirV(), new IcbmChromaFringe().ToSpirV(), new IcbmAftermath().ToSpirV(),

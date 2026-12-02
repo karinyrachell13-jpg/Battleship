@@ -18,7 +18,7 @@ public class IcbmBase : UltBase
 
     public float Hash3(vec3 p)
     {
-        return Fract(Sin(OpDot(p, vec3(127.1f, 311.7f, 74.7f))) * 43758.5453f);
+        return Fract((Fract(p.X * 0.1031f) + Fract(p.Y * 0.1030f) + Fract(p.Z * 0.0973f) + 0.5f) * (Fract(p.X * 0.0973f + p.Y * 0.1099f + p.Z * 0.1137f) + 33.33f) * 7.31f + p.X * p.Y * 0.0173f + p.Z * 0.0291f);
     }
 
     public float Noise3(vec3 q)

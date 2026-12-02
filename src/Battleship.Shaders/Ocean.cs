@@ -35,7 +35,7 @@ public class Ocean
 
     float Hash(vec2 q)
     {
-        return Fract(Sin(OpDot(q, vec2(127.1f, 311.7f))) * 43758.5453f);
+        return Fract((Fract(q.X * 0.1031f) + Fract(q.Y * 0.1030f) + 0.5f) * (Fract(q.X * 0.0973f + q.Y * 0.1099f) + 33.33f) * 7.31f + q.X * q.Y * 0.0173f);
     }
 
     float Noise(vec2 q)
@@ -68,6 +68,42 @@ public class Ocean
         h += Octave(p, 2.0f, 0.71f, 0.8f, t) * 0.42f * lod;
         h += Octave(p, 2.9f, 1.45f, 1.2f, t) * 0.2f * lod;
         h += Octave(p, 0.7f, 2.9f, 1.7f, t) * 0.09f * lod * lod;
+        return h;
+    }
+
+    // Value noise with its analytic gradient: (value, d/dx, d/dy). One evaluation yields height AND slope, so the normal needs no extra samples.
+    vec3 NoiseD(vec2 q)
+    {
+        vec2 i = vec2(Floor(q.X), Floor(q.Y));
+        vec2 f = q - i;
+        vec2 u = f * f * (vec2(3.0f) - f * 2.0f);
+        vec2 du = f * (vec2(1.0f) - f) * 6.0f;
+        float a = Hash(i);
+        float b = Hash(i + vec2(1.0f, 0.0f));
+        float c = Hash(i + vec2(0.0f, 1.0f));
+        float d = Hash(i + vec2(1.0f, 1.0f));
+        float k = a - b - c + d;
+        return vec3(a + (b - a) * u.X + (c - a) * u.Y + k * u.X * u.Y, du.X * ((b - a) + k * u.Y), du.Y * ((c - a) + k * u.X));
+    }
+
+    // One rotated octave: (height, dh/dx, dh/dz) in world space. o = (cos*freq, sin*freq, wind offset) precomputed per frame on the CPU
+    vec3 OctaveD(vec2 p, vec4 o, float freq, float amp)
+    {
+        vec2 q = vec2(p.X * o.X - p.Y * o.Y, p.X * o.Y + p.Y * o.X) + vec2(o.Z, o.W);
+        vec3 n = NoiseD(q);
+        return vec3(n.X - 0.5f, o.X * n.Y + o.Y * n.Z, o.X * n.Z - o.Y * n.Y) * amp;
+    }
+
+    // Surface height and gradient in a single pass over the six wave layers
+    vec3 HeightD(vec2 p, float lod)
+    {
+        float ph = OpDot(p, vec2(0.8f, 0.6f)) * 0.22f + G.Oc5.W;
+        vec3 h = vec3(Sin(ph) * 0.55f, Cos(ph) * 0.22f * 0.55f * 0.8f, Cos(ph) * 0.22f * 0.55f * 0.6f);
+        h += OctaveD(p, G.Oc0, 0.16f, 0.7f);
+        h += OctaveD(p, G.Oc1, 0.34f, 0.45f);
+        h += OctaveD(p, G.Oc2, 0.71f, 0.42f * lod);
+        h += OctaveD(p, G.Oc3, 1.45f, 0.2f * lod);
+        h += OctaveD(p, G.Oc4, 2.9f, 0.09f * lod * lod);
         return h;
     }
 
@@ -109,18 +145,16 @@ public class Ocean
         vec3 fwd = vec3(G.CamFwd.X, G.CamFwd.Y, G.CamFwd.Z);
         vec3 cam = vec3(G.CamPos.X, G.CamPos.Y, G.CamPos.Z);
         vec3 dir = Normalize(fwd + right * (nx * G.Proj.X * G.Proj.Y) + up * (-ny * G.Proj.X));
-        vec3 sunDir = Normalize(vec3(-0.45f, 0.75f, -0.5f));
+        vec3 sunDir = vec3(G.Oc5.X, G.Oc5.Y, G.Oc5.Z);
 
         float dist = -cam.Y / FMin(dir.Y, -0.02f);
         vec3 hit = cam + dir * dist;
         vec2 p = vec2(hit.X, hit.Z);
         float lod = 1.0f - SmoothStep(25.0f, 160.0f, dist);
 
-        float e = 0.06f + dist * 0.004f;
-        float h0 = Height(p, t, lod);
-        float hx = Height(p + vec2(e, 0.0f), t, lod);
-        float hz = Height(p + vec2(0.0f, e), t, lod);
-        vec3 n = Normalize(vec3((h0 - hx) / e, 1.0f, (h0 - hz) / e));
+        vec3 hd = HeightD(p, lod);
+        float h0 = hd.X;
+        vec3 n = Normalize(vec3(-hd.Y, 1.0f, -hd.Z));
         n = Normalize(FMix(n, vec3(0.0f, 1.0f, 0.0f), 1.0f - lod * 0.6f));
 
         vec3 v = Normalize(cam - hit);

@@ -39,11 +39,11 @@ public static class GameMain
     Quality.Load(new Menu());
     static string? ModelPath(string name)
     {
-        if (Quality.Level != QualityLevel.High && FindAsset($"models/mobile/{name}.glb") is { } m) return m;
+        if ((Quality.Level != QualityLevel.High || OperatingSystem.IsIOS() || OperatingSystem.IsAndroid()) && FindAsset($"models/mobile/{name}.glb") is { } m) return m;   // phones only ship the reduced models, whatever the tier
         if (Environment.GetEnvironmentVariable("BATTLESHIP_FULLHD") == null && FindAsset($"models/high/{name}.glb") is { } h) return h;   // High tier: ~12% of the triangles, full textures (the 150 MB originals run at ~30 fps)
         return FindAsset($"models/{name}.glb");
     }
-    static ModelLoadOptions Opts(ModelLoadOptions o) => Quality.Level == QualityLevel.Low ? o with { MaxAlbedo = 1024, MaxDataMap = 512 } : Quality.Level == QualityLevel.Medium ? o with { MaxAlbedo = 2048, MaxDataMap = 1024 } : o;
+    static ModelLoadOptions Opts(ModelLoadOptions o) => Quality.Level == QualityLevel.Low ? o with { MaxAlbedo = 1024, MaxDataMap = 512 } : Quality.Level == QualityLevel.Medium || OperatingSystem.IsIOS() || OperatingSystem.IsAndroid() ? o with { MaxAlbedo = 2048, MaxDataMap = 1024 } : o;
     // Tripo models (GLB). Ships without a model fall back to the procedural placeholder.
     static string? FindAsset(string rel)
     {
@@ -96,7 +96,8 @@ public static class GameMain
         [AbilityKind.Missile] = renderer.AddUltimate(UltimateRegistry.Vertex(), UltimateRegistry.Missile()),
         [AbilityKind.Aircraft] = renderer.AddUltimate(UltimateRegistry.Vertex(), UltimateRegistry.Aircraft()),
     };
-    int icbmId = renderer.AddUltimate(UltimateRegistry.Vertex(), UltimateRegistry.Icbm()), icbmBackdropId = renderer.AddUltimate(UltimateRegistry.Vertex(), UltimateRegistry.IcbmBackdrop());
+    bool icbmLight = Quality.Level == QualityLevel.Low || OperatingSystem.IsIOS() || OperatingSystem.IsAndroid();
+    int icbmId = renderer.AddUltimate(UltimateRegistry.Vertex(), Quality.Level == QualityLevel.Low || OperatingSystem.IsIOS() || OperatingSystem.IsAndroid() ? UltimateRegistry.IcbmLight() : UltimateRegistry.Icbm()), icbmBackdropId = renderer.AddUltimate(UltimateRegistry.Vertex(), UltimateRegistry.IcbmBackdrop());
     GpuModel? icbmModel = null, satModel = null;
     if (ModelPath("icbm") is { } icbmPath) icbmModel = renderer.UploadModel(GlbLoader.LoadCached(icbmPath, Opts(new ModelLoadOptions { TargetLength = 10f, NarrowEndForward = true, DraftFraction = 0.5f })));
     if (ModelPath("satellite") is { } satPath) satModel = renderer.UploadModel(GlbLoader.LoadCached(satPath, Opts(new ModelLoadOptions { TargetLength = 26f, NarrowEndForward = false, AlignLongAxisToZ = false, DraftFraction = 0.5f })));
@@ -135,6 +136,9 @@ public static class GameMain
     renderer.InitParticles(UltimateRegistry.SpriteVertex(), UltimateRegistry.SpriteFragments(), ParticleAtlas.Build(fxDir, ParticleBatch.Tiles));
     // Ability icons: cannon (flagship render), torpedo, missile (torpedo render until its own model exists), aircraft
     renderer.InitBloom(UltimateRegistry.Vertex(), new Battleship.Shaders.BloomBright().ToSpirV(), new Battleship.Shaders.BloomBlurV().ToSpirV(), new Battleship.Shaders.BloomComposite().ToSpirV());
+    renderer.InitBloomCompute(new Battleship.Shaders.BloomDownC().ToSpirV(), new Battleship.Shaders.BloomBlurHC().ToSpirV(), new Battleship.Shaders.BloomBlurVC().ToSpirV(), new Battleship.Shaders.BloomCompositeC().ToSpirV());
+    renderer.InitOceanCompute(new Battleship.Shaders.OceanC().ToSpirV(), new Battleship.Shaders.OceanBlit().ToSpirV());
+    renderer.InitBackdropCompute(new Battleship.Shaders.Ultimates.IcbmBackdropC().ToSpirV(), new Battleship.Shaders.Ultimates.IcbmBackdropBlit().ToSpirV());
     renderer.InitUiAtlas(ParticleAtlas.BuildIcons([FindAsset("ui/icon_cruiser.png"), FindAsset("ui/icon_torpedo.png"), FindAsset("ui/icon_missile.png"), FindAsset("ui/icon_jet.png")]));
     var particles = new ParticleBatch(); var particleData = new List<float>(); var particleCounts = new int[10];
     var instances = new List<float>();
@@ -158,8 +162,10 @@ public static class GameMain
     static Vector3 V3(Vector4 v) => new(v.X, v.Y, v.Z);
     static float WrapPi(float a) { while (a > MathF.PI) a -= MathF.Tau; while (a < -MathF.PI) a += MathF.Tau; return a; }
 
+    long pfLoop = 0, pfAudio = 0, pfDraw = 0, pfCpu = 0; int pfN = 0;
     while (!window.ShouldClose)
     {
+        pfLoop = System.Diagnostics.Stopwatch.GetTimestamp();
         window.Pump();
         if (Environment.GetEnvironmentVariable("BATTLESHIP_ICON") is { } iconName)
         {
@@ -180,12 +186,12 @@ public static class GameMain
             renderer.Draw(cam.Build(0f, ih == 0 ? 1f : (float)iw / ih), default, default, CollectionsMarshal.AsSpan(batches), CollectionsMarshal.AsSpan(instances));
             continue;
         }
-        float t = (float)sw.Elapsed.TotalSeconds, dt = Math.Min(t - last, 0.05f); last = t;
+        float t = (float)sw.Elapsed.TotalSeconds, rawDt = t - last, dt = Math.Min(rawDt, 0.05f); last = t;
         var (w, h) = window.PixelSize;
         var player = world.Player;
         hud.Layout(w, h);
-        audio.Master = menu.Volume; renderer.BloomEnabled = menu.Bloom; renderer.RenderScale = Quality.RenderScale;
-        if (perfOn) { perfSum += dt; perfMax = Math.Max(perfMax, dt); perfN++; if ((int)t / 2 != perfT) { perfT = (int)t / 2; Console.WriteLine($"perf: {perfN / Math.Max(perfSum, 1e-3f):0.0} fps avg, worst {perfMax * 1000f:0.0} ms, quality {Quality.Label} scale {Quality.RenderScale:0.00} bloom {menu.Bloom}"); perfSum = perfMax = 0; perfN = 0; } }
+        audio.Master = menu.Volume; renderer.BloomEnabled = menu.Bloom; Quality.Tick(rawDt); renderer.RenderScale = Quality.RenderScale;
+        if (perfOn) { perfSum += dt; perfMax = Math.Max(perfMax, rawDt); perfN++; if ((int)t / 2 != perfT) { perfT = (int)t / 2; { double k = 1000.0 / System.Diagnostics.Stopwatch.Frequency / Math.Max(pfN, 1); Console.WriteLine($"perf-ms: cpu {pfCpu * k:0.0} (audio {pfAudio * k:0.0}) draw {pfDraw * k:0.0}"); pfCpu = pfAudio = pfDraw = 0; pfN = 0; } Console.WriteLine($"perf: {perfN / Math.Max(perfSum, 1e-3f):0.0} fps avg, worst {perfMax * 1000f:0.0} ms, quality {Quality.Label} scale {Quality.RenderScale:0.00} bloom {menu.Bloom}"); perfSum = perfMax = 0; perfN = 0; } }
         if (window.KeyPressed.Contains(SDL.Keycode.Escape))
         { if (!menu.Open) { menu.OpenPause(); audio.Play("click"); } else if (menu.Screen == MenuScreen.Pause) { menu.Open = false; audio.Play("click"); } }
         if (menu.Open)
@@ -434,7 +440,7 @@ public static class GameMain
             audio.Loop("ocean", 0.5f);
             audio.Loop("engine", paused ? 0.1f : Math.Clamp(MathF.Abs(player.Speed) / player.MaxSpeed, 0.1f, 1f) * 0.45f, 0.8f + MathF.Abs(player.Speed) / player.MaxSpeed * 0.4f);
             audio.Loop("jet", piloting && !paused ? 0.55f : 0f, 0.9f + stick.Length() * 0.2f);
-            audio.Update();
+            { long a0 = System.Diagnostics.Stopwatch.GetTimestamp(); audio.Update(); pfAudio += System.Diagnostics.Stopwatch.GetTimestamp() - a0; }
         }
         ui.Clear();
         if (!(menu.Open && menu.Screen is MenuScreen.Title or MenuScreen.Levels or MenuScreen.Armory))
@@ -487,8 +493,13 @@ public static class GameMain
             sg.Cin5 = new Vector4(IcbmRun.EarthC, IcbmRun.SpaceR);
             sg.Cin6 = new Vector4(ip.X, ip.Y, cf4.Speed, 0f);
             renderer.ActiveUltimate = icbmId; renderer.ActiveBackdrop = cf4.Space ? icbmBackdropId : -1;
+            // The director knows which overlays have anything to show right now; the GPU is not asked to evaluate (noise-heavy) layers whose strength is zero.
+            bool thr = cf4.Thrust > 0.002f, plas = cf4.Plasma > 0.002f, bay = cf4.BayGlow > 0.002f, shk = cf4.Shock > 0.001f && cf4.Shock < 1f, wp = cf4.Wipe > 0.002f || cf4.Flash > 0.002f, ret = cf4.Reticle > 0.002f, lbx = cf4.Letterbox > 0.002f, spd = cf4.Speed > 0.002f;
+            bool[] on = icbmLight ? [thr, plas, bay, shk, shk, wp, ret, lbx] : [true, thr, plas, spd, bay, shk, spd, shk, wp, ret, true, lbx];
+            ulong lm = 0; for (int i = 0; i < on.Length; i++) if (on[i]) lm |= 1UL << i;
+            renderer.LayerMask = lm;
         }
-        else renderer.ActiveBackdrop = -1;
+        else { renderer.ActiveBackdrop = -1; renderer.LayerMask = ulong.MaxValue; }
         {
             int si = 0; Array.Clear(renderer.Shadows);
             foreach (var sh in world.Ships)
@@ -507,7 +518,7 @@ public static class GameMain
             }
         }
         if (snapAt.Count > 0 && t >= snapAt[0]) { snapAt.RemoveAt(0); renderer.SnapshotPath = $"/tmp/snap_{snapN++}_T{(world.Icbm?.T ?? 0f):0.0}.raw"; }
-        renderer.Draw(sg, CollectionsMarshal.AsSpan(mesh.Data), CollectionsMarshal.AsSpan(ui), CollectionsMarshal.AsSpan(batches), CollectionsMarshal.AsSpan(instances));
+        { long d0 = System.Diagnostics.Stopwatch.GetTimestamp(); pfCpu += d0 - pfLoop; renderer.Draw(sg, CollectionsMarshal.AsSpan(mesh.Data), CollectionsMarshal.AsSpan(ui), CollectionsMarshal.AsSpan(batches), CollectionsMarshal.AsSpan(instances)); pfDraw += System.Diagnostics.Stopwatch.GetTimestamp() - d0; pfN++; }
     }
 
     Quality.Save(menu); Profile.Save();

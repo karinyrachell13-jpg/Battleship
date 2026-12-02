@@ -17,7 +17,7 @@ public static class Entry
         Renderer.VkApiFactory = IosVulkan.CreateApi;
         Audio.OutFactory = () => new IosAudioOut();
         ModelCacheDir();
-        if (Environment.GetEnvironmentVariable("BATTLESHIP_QUALITY") == null) Environment.SetEnvironmentVariable("BATTLESHIP_QUALITY", "Low");
+        if (Environment.GetEnvironmentVariable("BATTLESHIP_QUALITY") == null) Environment.SetEnvironmentVariable("BATTLESHIP_QUALITY", "High");
         UIApplication.Main(args, null, typeof(AppDelegate));
     }
 

@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="YotsubaShader.HlslSyntax" Version="1.0.2" />
     <PackageReference Include="YotsubaShader.Language" Version="1.0.2" />
     <PackageReference Include="YotsubaShader.SpirvSyntax" Version="1.0.2" />
   </ItemGroup>

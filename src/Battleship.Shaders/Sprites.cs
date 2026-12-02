@@ -78,7 +78,7 @@ public class SpriteVertex
 
 public class SpriteBase
 {
-    public float Hash(vec2 q) { return Fract(Sin(OpDot(q, vec2(127.1f, 311.7f))) * 43758.5453f); }
+    public float Hash(vec2 q) { return Fract((Fract(q.X * 0.1031f) + Fract(q.Y * 0.1030f) + 0.5f) * (Fract(q.X * 0.0973f + q.Y * 0.1099f) + 33.33f) * 7.31f + q.X * q.Y * 0.0173f); }
 
     public float Noise(vec2 q)
     {

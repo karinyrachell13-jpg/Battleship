@@ -9,6 +9,28 @@ public static class Fx
     public static bool PlaneHasModel, TorpedoHasModel, MissileHasModel;
 
     /// <summary>Projectile / aircraft bodies as placeholder meshes (until their Tripo models arrive) and all particle effects.</summary>
+    /// <summary>Always-on identification outline: a pure-colour oval ribbon on the water hugging the hull (the particle sprites wash out to white, so this is real geometry).
+    /// k is the thickness/brightness; the player gets a second pulsing ribbon.</summary>
+    static void Aura(MeshBuilder m, Ship sh, float time, Vector3 col, float k)
+    {
+        m.Transform = Matrix4x4.Identity;
+        float fx = MathF.Sin(sh.Heading), fz = MathF.Cos(sh.Heading), rx = fz, rz = -fx;
+        float a0 = sh.Length * 0.62f, b0 = MathF.Max(sh.Beam * 1.1f, sh.Length * 0.17f);
+        void Ribbon(float grow, float width, float y, Vector3 c)
+        {
+            const int N = 40;
+            for (int i = 0; i < N; i++)
+            {
+                float t0 = i * MathF.Tau / N, t1 = (i + 1) * MathF.Tau / N;
+                Vector3 P(float t, float off) { float la = (a0 + grow + off) * MathF.Cos(t), lb = (b0 + grow + off) * MathF.Sin(t); return new(sh.Pos.X + fx * la + rx * lb, y, sh.Pos.Y + fz * la + rz * lb); }
+                m.Quad(P(t0, 0), P(t1, 0), P(t1, width), P(t0, width), c);
+            }
+        }
+        float pulse = 0.5f + 0.5f * MathF.Sin(time * 3.2f + sh.Pos.X);
+        Ribbon(0f, 1.7f * k, 0.32f, col * 1.35f);
+        if (k >= 1f) Ribbon(1.5f + 0.8f * pulse, 0.55f, 0.3f, col * 0.9f);
+    }
+
     public static void Build(MeshBuilder m, World w, float time, ParticleBatch parts)
     {
         foreach (var e in w.Effects) { if (e.Kind == FxKind.Explosion) Emitters.Explosion(parts, e); else if (e.Kind == FxKind.Nuke) IcbmFx.Nuke(parts, e); else Emitters.Splash(parts, e); }
@@ -19,6 +41,10 @@ public static class Fx
             Emitters.ShipWake(parts, sh, time); Emitters.ShipDamage(parts, sh, time);
             if (sh.Dead) continue;
             var at = new Vector3(sh.Pos.X, 1.6f, sh.Pos.Y);
+            // identification auras: strong blue for the player's flagship, red for every enemy ship, green for allies
+            if (ReferenceEquals(sh, w.Player)) Aura(m, sh, time, new Vector3(0f, 0.35f, 1f), 1f);
+            else if (sh.Team == Team.Enemy) Aura(m, sh, time, new Vector3(1f, 0.02f, 0.02f), 0.7f);
+            else if (sh.Team == Team.Ally) Aura(m, sh, time, new Vector3(0.05f, 0.9f, 0.2f), 0.7f);
             if (sh.Shield > 0) { parts.Add(PK.Flash, at, sh.Length * (1.3f + 0.05f * MathF.Sin(time * 5f)), new(0.4f, 0.85f, 1f), 0.28f + sh.ShieldFlash, time, 9, 0.3f); parts.Add(PK.Haze, at, sh.Length * 1.1f, new(0.5f, 0.9f, 1f), 0.25f, 0f, 15, 0.3f); }
             if (sh.ArmorTime > 0f) for (int i = 0; i < 4; i++) { float ang = time * 1.6f + i * 1.5708f; parts.Add(PK.Ember, at + new Vector3(MathF.Sin(ang), 0.2f * MathF.Sin(ang * 2f), MathF.Cos(ang)) * sh.Length * 0.55f, 0.35f, new(0.75f, 0.5f, 1f), 1f, 0f, 14, i / 4f); }
         }

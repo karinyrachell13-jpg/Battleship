@@ -13,6 +13,7 @@ public struct SceneGlobals
     public System.Numerics.Vector4 CamPos, CamRight, CamUp, CamFwd, Proj, Misc, Ult0, Ult1, Ult2;
     public System.Numerics.Vector4 ShA0, ShB0, ShA1, ShB1, ShA2, ShB2, ShA3, ShB3, ShA4, ShB4, ShA5, ShB5, ShA6, ShB6, ShA7, ShB7, Post;
     public System.Numerics.Vector4 Cin0, Cin1, Cin2, Cin3, Cin4, Cin5, Cin6;
+    public System.Numerics.Vector4 Oc0, Oc1, Oc2, Oc3, Oc4, Oc5;
 }
 
 /// <summary>Minimal Vulkan renderer (MoltenVK-aware): swapchain + one fullscreen pass driven by a Yotsuba SPIR-V module.</summary>
@@ -306,6 +307,11 @@ public sealed unsafe partial class Renderer : IDisposable
     readonly List<(ShaderModule[] Modules, Pipeline[] Pipes)> ultSets = new();
     /// <summary>Index returned by <see cref="AddUltimate"/> to draw this frame, or -1 for none.</summary>
     public int ActiveUltimate = -1;
+    /// <summary>Debug (BATTLESHIP_SKIP, bit mask): bits 0-15 skip ultimate layers, 60 bloom, 61 particles, 62 models, 63 backdrop.</summary>
+    static readonly ulong SkipMask = ulong.TryParse(Environment.GetEnvironmentVariable("BATTLESHIP_SKIP"), out var sm) ? sm : 0UL;
+    /// <summary>Layers of the active ultimate that have something to show this frame (bit i = layer i); the game clears the bits of layers whose strength is zero.</summary>
+    public ulong LayerMask = ulong.MaxValue;
+    static bool Skip(int bit) => (SkipMask >> bit & 1UL) != 0;
     /// <summary>Set to a file path to dump the next presented frame as raw BGRA (works while the screen is locked).</summary>
     public string? SnapshotPath; Buffer snapBuf; DeviceMemory snapMem; ulong snapSize; void* snapPtr;
     /// <summary>Ultimate set drawn first in place of the ocean (planet / space backdrop), or -1.</summary>
@@ -326,6 +332,15 @@ public sealed unsafe partial class Renderer : IDisposable
 
     public int UltimateLayerCount(int id) => ultSets[id].Pipes.Length;
 
+    /// <summary>Everything in the wave model that is the same for every pixel is evaluated here once per frame, so the shader only evaluates per-pixel data.</summary>
+    static void SetOceanConstants(ref SceneGlobals g, float t)
+    {
+        static System.Numerics.Vector4 Oct(float ang, float freq, float speed, float t) => new(MathF.Cos(ang) * freq, MathF.Sin(ang) * freq, t * speed, t * speed * 0.6f);
+        g.Oc0 = Oct(0.3f, 0.16f, 0.35f, t); g.Oc1 = Oct(1.1f, 0.34f, 0.55f, t); g.Oc2 = Oct(2.0f, 0.71f, 0.8f, t); g.Oc3 = Oct(2.9f, 1.45f, 1.2f, t); g.Oc4 = Oct(0.7f, 2.9f, 1.7f, t);
+        var sun = System.Numerics.Vector3.Normalize(new(-0.45f, 0.75f, -0.5f));
+        g.Oc5 = new(sun.X, sun.Y, sun.Z, t * 0.7f);
+    }
+
     public void Draw(in SceneGlobals g, ReadOnlySpan<float> verts, ReadOnlySpan<float> ui) => Draw(g, verts, ui, default, default);
 
     public void Draw(in SceneGlobals g, ReadOnlySpan<float> verts, ReadOnlySpan<float> ui, ReadOnlySpan<ModelBatch> batches, ReadOnlySpan<float> instances)
@@ -344,7 +359,8 @@ public sealed unsafe partial class Renderer : IDisposable
         if (!bloom) scale = 1f;
         sceneExtent = new Extent2D(Math.Max(1u, (uint)(extent.Width * scale)), Math.Max(1u, (uint)(extent.Height * scale)));
         var gg = g; gg.Misc = new System.Numerics.Vector4(g.Misc.X, sceneExtent.Width, sceneExtent.Height, 0);
-        gg.Post = new System.Numerics.Vector4(BloomEnabled ? 1f : 0f, scale, 0, 0);
+        gg.Post = new System.Numerics.Vector4(BloomEnabled ? 1f : 0f, scale, MathF.Max(1f, MathF.Floor(sceneExtent.Width / 4f)), MathF.Max(1f, MathF.Floor(sceneExtent.Height / 4f)));
+        SetOceanConstants(ref gg, g.Misc.X);
         { var shp = (System.Numerics.Vector4*)((byte*)&gg + 9 * 16); for (int i = 0; i < 16; i++) shp[i] = Shadows[i]; }
         *(SceneGlobals*)uboPtr[frame] = gg;
         int vcount = Math.Min(verts.Length / 9, MaxVerts);
@@ -365,24 +381,29 @@ public sealed unsafe partial class Renderer : IDisposable
         var clears = stackalloc ClearValue[2]; clears[0] = new ClearValue { Color = IconMode ? new ClearColorValue(0, 1, 0, 1) : new ClearColorValue(0, 0, 0, 1) }; clears[1] = new ClearValue { DepthStencil = new ClearDepthStencilValue(1f, 0) };
         var vp = new Viewport(0, 0, sceneExtent.Width, sceneExtent.Height, 0, 1); var sc = new Rect2D(default, sceneExtent);
         var dvp = new Viewport(0, 0, extent.Width, extent.Height, 0, 1); var dsc = new Rect2D(default, extent);
+        bool haveBackdrop = ActiveBackdrop >= 0 && ActiveBackdrop < ultSets.Count;
+        bool oceanC = ComputeOcean && !IconMode && !haveBackdrop, backdropC = ComputeBackdrop && !IconMode && haveBackdrop;
+        if (oceanC) RecordOceanCompute(cmd, oCompP); else if (backdropC) RecordOceanCompute(cmd, bCompP);
         var rbi = new RenderPassBeginInfo { SType = StructureType.RenderPassBeginInfo, RenderPass = bloom ? scenePass : pass, Framebuffer = bloom ? sceneFb : fbs[idx], RenderArea = new Rect2D(default, sceneExtent), ClearValueCount = 2, PClearValues = clears };
         vk.CmdBeginRenderPass(cmd, &rbi, SubpassContents.Inline);
-        vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, oceanPipeline);
+        vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, oceanC ? oBlitP : backdropC ? bBlitP : oceanPipeline);
         vk.CmdSetViewport(cmd, 0, 1, &vp); vk.CmdSetScissor(cmd, 0, 1, &sc);
         var set = sets[frame];
-        vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 0, 1, &set, 0, null);
-        if (ActiveBackdrop >= 0 && ActiveBackdrop < ultSets.Count)
+        if (oceanC || backdropC) { var s2o = stackalloc DescriptorSet[2]; s2o[0] = set; s2o[1] = oBSet[frame]; vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 0, 2, s2o, 0, null); }
+        else vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 0, 1, &set, 0, null);
+        if (backdropC) { if (!Skip(63)) vk.CmdDraw(cmd, 3, 1, 0, 0); }
+        else if (haveBackdrop)
             foreach (var up in ultSets[ActiveBackdrop].Pipes) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, up); vk.CmdDraw(cmd, 3, 1, 0, 0); }
         else if (!IconMode) vk.CmdDraw(cmd, 3, 1, 0, 0);
         if (vcount > 0) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, shipPipeline); vk.CmdDraw(cmd, (uint)vcount, 1, 0, 0); }
-        RecordModels(cmd, batches);
-        RecordParticles(cmd);
+        if (!Skip(62)) RecordModels(cmd, batches);
+        if (!Skip(61)) RecordParticles(cmd);
         if (ActiveUltimate >= 0 && ActiveUltimate < ultSets.Count)
-            foreach (var up in ultSets[ActiveUltimate].Pipes) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, up); vk.CmdDraw(cmd, 3, 1, 0, 0); }
+            { int li = 0; foreach (var up in ultSets[ActiveUltimate].Pipes) { if (!Skip(li) && (LayerMask >> li & 1UL) != 0) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, up); vk.CmdDraw(cmd, 3, 1, 0, 0); } li++; } }
         if (bloom)
         {
             vk.CmdEndRenderPass(cmd);
-            if (BloomEnabled) RecordBloom(cmd);
+            if (BloomEnabled && !Skip(60)) { if (ComputeBloom) RecordBloomCompute(cmd); else RecordBloom(cmd); }
             var fbi = new RenderPassBeginInfo { SType = StructureType.RenderPassBeginInfo, RenderPass = pass, Framebuffer = fbs[idx], RenderArea = new Rect2D(default, extent), ClearValueCount = 2, PClearValues = clears };
             vk.CmdBeginRenderPass(cmd, &fbi, SubpassContents.Inline);
             vk.CmdSetViewport(cmd, 0, 1, &dvp); vk.CmdSetScissor(cmd, 0, 1, &dsc);

@@ -118,7 +118,7 @@ public class ShipPbr
 
     static float Hash21(vec2 p)
     {
-        return Fract(Sin(OpDot(p, vec2(127.1f, 311.7f))) * 43758.5453f);
+        return Fract((Fract(p.X * 0.1031f) + Fract(p.Y * 0.1030f) + 0.5f) * (Fract(p.X * 0.0973f + p.Y * 0.1099f) + 33.33f) * 7.31f + p.X * p.Y * 0.0173f);
     }
 
     /// <summary>Tier colour: the same hue walk as Armory.TintFor so the shop card and the projectile agree.</summary>

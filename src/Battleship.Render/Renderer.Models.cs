@@ -33,16 +33,16 @@ public sealed unsafe partial class Renderer
     void CreateModelLayouts()
     {
         var mb = stackalloc DescriptorSetLayoutBinding[4];
-        mb[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit };
+        mb[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit };
         for (uint i = 1; i < 4; i++)
             mb[i] = new DescriptorSetLayoutBinding { Binding = i, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.FragmentBit };
         var dli = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 4, PBindings = mb };
         Check(vk.CreateDescriptorSetLayout(device, &dli, null, out dslModel), "vkCreateDescriptorSetLayout(model)");
 
         var ps = stackalloc DescriptorPoolSize[2];
-        ps[0] = new DescriptorPoolSize(DescriptorType.StorageBuffer, MaxModels + 6);
-        ps[1] = new DescriptorPoolSize(DescriptorType.CombinedImageSampler, (MaxModels + 6) * 3);
-        var dpi = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = MaxModels + 6, PoolSizeCount = 2, PPoolSizes = ps };
+        ps[0] = new DescriptorPoolSize(DescriptorType.StorageBuffer, MaxModels + 10);
+        ps[1] = new DescriptorPoolSize(DescriptorType.CombinedImageSampler, (MaxModels + 10) * 3);
+        var dpi = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = MaxModels + 10, PoolSizeCount = 2, PPoolSizes = ps };
         Check(vk.CreateDescriptorPool(device, &dpi, null, out modelPool), "vkCreateDescriptorPool(model)");
 
         vk.GetPhysicalDeviceFeatures(phys, out var feats);

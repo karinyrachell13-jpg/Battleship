@@ -52,4 +52,11 @@ public struct SceneGlobals
     public vec4 Cin5;
     /// <summary>xy = impact uv, z = speed, w = spare</summary>
     public vec4 Cin6;
+    // Per-frame ocean constants computed on the CPU: octave (cos*freq, sin*freq, wind offset x, y) x5, then sun direction + wave phase
+    public vec4 Oc0;
+    public vec4 Oc1;
+    public vec4 Oc2;
+    public vec4 Oc3;
+    public vec4 Oc4;
+    public vec4 Oc5;
 }
