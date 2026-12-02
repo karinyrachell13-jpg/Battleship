@@ -258,9 +258,13 @@ public sealed class Hud
     /// <summary>Wave counter, score and the centre-screen banner (wave start, pickups).</summary>
     public void BuildStatus(List<float> o, World w, float time)
     {
-        float p = 2.7f * u; string a = $"OLEADA {w.Wave}/{World.MaxWaves}", b = $"PUNTOS {w.Score}";
+        float p = 2.7f * u; string a = $"NIVEL {w.Level}  OLEADA {w.Wave}/{w.MaxWaves}", b = $"PUNTOS {w.Score}", m = $"$ {w.MoneyEarned}";
         BitmapFont.DrawShadow(o, a, 24 * u + BitmapFont.Width(a, p) * 0.5f, 206 * u, p, new(1f, 0.85f, 0.4f), 0.95f);
         BitmapFont.DrawShadow(o, b, 24 * u + BitmapFont.Width(b, p) * 0.5f, 228 * u, p, new(1, 1, 1), 0.9f);
+        BitmapFont.DrawShadow(o, m, 24 * u + BitmapFont.Width(m, p) * 0.5f, 250 * u, p, new(0.5f, 1f, 0.55f), 0.95f);
+        float sy = 276 * u;
+        if (w.Player.Shield > 0) { string t = $"ANTIMISILES x{w.Player.Shield}"; BitmapFont.DrawShadow(o, t, 24 * u + BitmapFont.Width(t, p) * 0.5f, sy, p, new(0.4f, 0.9f, 1f), 0.95f); sy += 22 * u; }
+        if (w.Player.ArmorTime > 0) { string t = $"BLINDAJE {w.Player.ArmorTime:0}s"; BitmapFont.DrawShadow(o, t, 24 * u + BitmapFont.Width(t, p) * 0.5f, sy, p, new(0.85f, 0.6f, 1f), 0.95f); }
         if (w.BannerTime > 0f && w.Banner.Length > 0)
         {
             float k = MathF.Min(1f, w.BannerTime / 0.6f), grow = 1f + 0.12f * (1f - MathF.Min(1f, (3f - w.BannerTime) * 4f));

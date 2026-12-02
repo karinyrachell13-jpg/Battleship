@@ -8,11 +8,12 @@ public enum FxKind { Explosion, Splash }
 public sealed class Projectile
 {
     public ProjKind Kind; public Vector3 Pos, Vel, Start, Land; public Team Team; public Ship Owner = null!; public Ship? Target;
-    public float Age, Life, Flight, Damage; public bool Dead;
+    public float Age, Life, Flight, Damage; public bool Dead; public int Style;
     public Vector3 Dir => Vel.LengthSquared() > 1e-4f ? Vector3.Normalize(Vel) : Vector3.UnitZ;
 }
 
-public sealed class Crate { public Vector2 Pos; public int Kind; public float Age; }
+/// <summary>Pickup. Kinds: 0 repair (full HP + fleet restored), 1 anti-missile shield, 2 armour (-30% damage), 3 ammo, 4 cash. Treasures are scattered over the map and never expire.</summary>
+public sealed class Crate { public Vector2 Pos; public int Kind; public float Age; public bool Treasure; }
 public sealed class Effect { public FxKind Kind; public Vector3 Pos; public float Age, Life, Size; public int Seed = Random.Shared.Next(1, int.MaxValue); }
 
 /// <summary>Combat simulation: fixed 60 Hz step, deterministic given the seed.</summary>
@@ -26,7 +27,10 @@ public sealed class World
     public Aircraft? Plane;
     public Vector2 PlaneStick; public bool PlaneGun;
     public bool Victory, Defeat;
-    public const int MaxWaves = 3;
+    public int Level = 1;
+    public int MaxWaves => Level + 1;
+    public int MoneyEarned, PendingMoney;
+    public const float ArmorFactor = 0.7f, ArmorSeconds = 25f;
     /// <summary>Enemy missiles home and cannot be dodged, so they hit softer than the player's (balance sim: they were ~60% of all damage taken).</summary>
     public const float EnemyMissileDamage = 12f;
     public int Wave = 1, Score, Kills, PickupCount;
@@ -38,20 +42,36 @@ public sealed class World
 
     public World(int seed = 1) { Rng = new Random(seed); }
 
-    public static World CreateDefault(int seed = 1)
+    /// <summary>Money earned since the last call (the app banks it into the profile).</summary>
+    public int TakeMoney() { int m = PendingMoney; PendingMoney = 0; return m; }
+    void Earn(int m) { MoneyEarned += m; PendingMoney += m; }
+
+    public static World CreateDefault(int seed = 1, int level = 1, WeaponDef? torp = null, WeaponDef? missile = null, WeaponDef? air = null)
     {
-        var w = new World(seed);
+        var w = new World(seed) { Level = Math.Clamp(level, 1, Profile.Levels) };
         var p = new Ship { Pos = new(0, 0), Team = Team.Player, Flagship = true, Length = 18f, Beam = 4f, Hp = 300, MaxHp = 300, MaxSpeed = 12f };
+        p.Hp = p.MaxHp = 300f + 40f * (w.Level - 1);
+        p.Torp = torp ?? Profile.Weapon(WeaponKind.Torpedo); p.Miss = missile ?? Profile.Weapon(WeaponKind.Missile); p.Air = air ?? Profile.Weapon(WeaponKind.Aircraft);
+        p.Loadout.Apply(p.Torp, p.Miss, p.Air);
         w.Player = p; w.Ships.Add(p);
-        w.Ships.Add(new Ship { Pos = new(-18, -8), Heading = 0.2f, Team = Team.Ally, Bob = 1.1f, Hp = 120, MaxHp = 120 });
-        w.Ships.Add(new Ship { Pos = new(19, -12), Heading = -0.1f, Team = Team.Ally, Bob = 2.3f, Hp = 120, MaxHp = 120 });
-        var ef = new Ship { Pos = new(-10, 95), Heading = MathF.PI + 0.2f, Team = Team.Enemy, Length = 28f, Beam = 6f, Flagship = true, Bob = 0.4f, Hp = 300, MaxHp = 300, MaxSpeed = 9f, Bounty = 500 };
-        w.EnemyFlagship = ef; w.Ships.Add(ef);
-        w.Ships.Add(new Ship { Pos = new(-34, 85), Heading = MathF.PI, Team = Team.Enemy, Bob = 1.7f, Hp = 120, MaxHp = 120, AiSide = -1 });
-        w.Ships.Add(new Ship { Pos = new(14, 80), Heading = MathF.PI - 0.15f, Team = Team.Enemy, Bob = 3.1f, Hp = 120, MaxHp = 120 });
-        foreach (var s in w.Ships) if (s != p) { s.Loadout.Scale(2.0f); s.AiFireTimer = 2f + (float)w.Rng.NextDouble() * 3f; }
-        w.Banner = "OLEADA 1"; w.BannerTime = 3f;
+        w.SpawnAlly(new(-18, -8), 0.2f, 1.1f); w.SpawnAlly(new(19, -12), -0.1f, 2.3f);
+        w.Wave = 0; w.SpawnWave();
         return w;
+    }
+
+    void SpawnAlly(Vector2 pos, float heading, float bob)
+    {
+        var a = new Ship { Pos = pos, Heading = heading, Team = Team.Ally, Bob = bob, Hp = 120, MaxHp = 120 };
+        a.Loadout.Scale(2.0f); a.AiFireTimer = 2f + (float)Rng.NextDouble() * 3f; Ships.Add(a);
+    }
+
+    /// <summary>Treasure: repairs the flagship fully, heals the allies and replaces any that were sunk.</summary>
+    void RestoreFleet()
+    {
+        Player.Hp = Player.MaxHp;
+        int alive = 0;
+        foreach (var s in Ships) if (s.Team == Team.Ally) { if (!s.Dead) { s.Hp = s.MaxHp; alive++; } }
+        for (int k = alive; k < 2; k++) SpawnAlly(Player.Pos + new Vector2(k == 0 ? -22f : 22f, -14f), Player.Heading, k * 1.3f);
     }
 
     public static bool Hostile(Team a, Team b) => (a == Team.Enemy) != (b == Team.Enemy);
@@ -92,7 +112,7 @@ public sealed class World
     {
         if (Plane != null || s.Dead) return null;
         var f = s.Forward;
-        Plane = new Aircraft { Team = s.Team, Owner = s, Heading = s.Heading, Pos = new Vector3(s.Pos.X + f.X * s.Length * 0.1f, 2.4f, s.Pos.Y + f.Y * s.Length * 0.1f) };
+        var ad = s.Air; Plane = new Aircraft { Team = s.Team, Owner = s, Heading = s.Heading, Style = ad?.Style ?? 0, DmgMul = ad?.DamageMul ?? 1f, Bombs = ad?.Count ?? 6, Missiles = 4 + (ad?.Index ?? 0) / 4, Hp = 40f + 2f * (ad?.Index ?? 0), MaxHp = 40f + 2f * (ad?.Index ?? 0), Pos = new Vector3(s.Pos.X + f.X * s.Length * 0.1f, 2.4f, s.Pos.Y + f.Y * s.Length * 0.1f) };
         return Plane;
     }
 
@@ -100,7 +120,7 @@ public sealed class World
     {
         var a = Plane; if (a == null || a.Dead || a.Bombs <= 0 || a.BombCd > 0) return;
         a.Bombs--; a.BombCd = 0.7f;
-        Projectiles.Add(new Projectile { Kind = ProjKind.Bomb, Team = a.Team, Owner = a.Owner, Pos = a.Pos - new Vector3(0, 0.6f, 0), Vel = a.Forward * a.Speed * 0.9f, Damage = 42f, Life = 6f });
+        Projectiles.Add(new Projectile { Kind = ProjKind.Bomb, Team = a.Team, Owner = a.Owner, Pos = a.Pos - new Vector3(0, 0.6f, 0), Vel = a.Forward * a.Speed * 0.9f, Damage = 42f * a.DmgMul, Life = 6f, Style = a.Style });
     }
 
     public void PlaneMissile()
@@ -109,7 +129,7 @@ public sealed class World
         a.Missiles--; a.MissileCd = 1.6f;
         var target = NearestTo(new Vector2(a.Pos.X, a.Pos.Z) + new Vector2(a.Forward.X, a.Forward.Z) * 25f, a.Team, 120f);
         var side = new Vector3(a.Forward.Z, 0, -a.Forward.X) * (a.Missiles % 2 == 0 ? 1.6f : -1.6f);
-        Projectiles.Add(new Projectile { Kind = ProjKind.Missile, Team = a.Team, Owner = a.Owner, Target = target, Pos = a.Pos + side - new Vector3(0, 0.3f, 0), Vel = a.Forward * (a.Speed + 6f), Life = 6f, Damage = 34f, Age = 0.45f });
+        Projectiles.Add(new Projectile { Kind = ProjKind.Missile, Team = a.Team, Owner = a.Owner, Target = target, Pos = a.Pos + side - new Vector3(0, 0.3f, 0), Vel = a.Forward * (a.Speed + 6f), Life = 6f, Damage = 34f * a.DmgMul, Age = 0.45f, Style = a.Style });
     }
 
     void TickPlane(float dt)
@@ -182,20 +202,22 @@ public sealed class World
                 break;
             case AbilityKind.Torpedo:
                 float baseAng = target != null ? MathF.Atan2(target.Pos.X - s.Pos.X, target.Pos.Y - s.Pos.Y) : s.Heading;
-                for (int i = -1; i <= 1; i++)
+                int tn = s.Torp?.Count ?? 3;
+                for (int i = 0; i < tn; i++)
                 {
-                    float a = baseAng + i * 0.14f;
+                    float a = baseAng + (i - (tn - 1) * 0.5f) * 0.14f;
                     var dir = new Vector3(MathF.Sin(a), 0, MathF.Cos(a));
-                    var pr = new Projectile { Kind = ProjKind.Torpedo, Team = s.Team, Owner = s, Pos = new Vector3(s.Pos.X, -0.35f, s.Pos.Y) + dir * (s.Length * 0.4f), Vel = dir * 22f, Life = 8f, Damage = s.Team == Team.Enemy ? 40f : 55f };
-                    Projectiles.Add(pr); if (i == 0) lead = pr;
+                    var pr = new Projectile { Kind = ProjKind.Torpedo, Team = s.Team, Owner = s, Pos = new Vector3(s.Pos.X, -0.35f, s.Pos.Y) + dir * (s.Length * 0.4f), Vel = dir * 22f, Life = 8f, Damage = (s.Team == Team.Enemy ? 40f : 55f) * (s.Torp?.DamageMul ?? 1f) * s.DmgMul, Style = s.Torp?.Style ?? s.EnemyStyle };
+                    Projectiles.Add(pr); if (i == tn / 2) lead = pr;
                 }
                 break;
             case AbilityKind.Missile:
-                for (int i = -1; i <= 1; i += 2)
+                int mn = s.Miss?.Count ?? 2;
+                for (int i = 0; i < mn; i++)
                 {
-                    var side = new Vector3(fwd.Y, 0, -fwd.X) * (i * 0.9f);
+                    var side = new Vector3(fwd.Y, 0, -fwd.X) * ((i - (mn - 1) * 0.5f) * 1.8f);
                     var dir = Vector3.Normalize(new Vector3(fwd.X, 1.4f, fwd.Y) + side * 0.4f);
-                    var pr = new Projectile { Kind = ProjKind.Missile, Team = s.Team, Owner = s, Target = target, Pos = muzzle + side, Vel = dir * 12f, Life = 6.5f, Damage = s.Team == Team.Enemy ? EnemyMissileDamage : 34f };
+                    var pr = new Projectile { Kind = ProjKind.Missile, Team = s.Team, Owner = s, Target = target, Pos = muzzle + side, Vel = dir * 12f, Life = 6.5f, Damage = (s.Team == Team.Enemy ? EnemyMissileDamage : 34f) * (s.Miss?.DamageMul ?? 1f) * s.DmgMul, Style = s.Miss?.Style ?? s.EnemyStyle };
                     Projectiles.Add(pr); lead ??= pr;
                 }
                 break;
@@ -213,7 +235,7 @@ public sealed class World
     void Tick(float dt)
     {
         Time += dt;
-        foreach (var s in Ships) { s.Flash = MathF.Max(0, s.Flash - dt); s.Loadout.Tick(dt); if (s.Dead) s.Sink = MathF.Min(1f, s.Sink + dt / 4f); }
+        foreach (var s in Ships) { s.Flash = MathF.Max(0, s.Flash - dt); s.ArmorTime = MathF.Max(0, s.ArmorTime - dt); s.ShieldFlash = MathF.Max(0, s.ShieldFlash - dt); s.Loadout.Tick(dt); if (s.Dead) s.Sink = MathF.Min(1f, s.Sink + dt / 4f); }
         foreach (var s in Ships) if (!s.Dead && s != Player) Ai(s, dt);
         foreach (var s in Ships) if (!s.Dead && s != Player) s.Pos += s.Forward * s.Speed * dt;
         Separate();
@@ -229,7 +251,7 @@ public sealed class World
             if (Player.Dead) Defeat = true;
             else if (EnemyFlagship != null && EnemyFlagship.Dead)
             {
-                if (Wave >= MaxWaves) { Victory = true; Score += 1000; Banner = "VICTORIA"; BannerTime = 3f; }
+                if (Wave >= MaxWaves) { Victory = true; Score += 1000; Earn(400 * Level); Banner = "VICTORIA"; BannerTime = 3f; }
                 else if (!WaveClearing) { WaveClearing = true; WaveTimer = 4f; Banner = "OLEADA SUPERADA"; BannerTime = 3f; }
             }
         }
@@ -244,17 +266,23 @@ public sealed class World
             if (!s.Dead || s.Scored) continue;
             s.Scored = true;
             if (s.Team != Team.Enemy) continue;
-            Score += s.Bounty * Wave; Kills++;
-            if (s.Flagship || Rng.NextDouble() < 0.6) Crates.Add(new Crate { Pos = s.Pos, Kind = Rng.Next(2) });
+            Score += s.Bounty * Wave; Kills++; Earn((int)(s.Bounty * (1f + 0.1f * (Level - 1))));
+            if (s.Flagship || Rng.NextDouble() < 0.5) Crates.Add(new Crate { Pos = s.Pos, Kind = Rng.Next(3, 5) });
         }
         for (int i = Crates.Count - 1; i >= 0; i--)
         {
             var c = Crates[i]; c.Age += dt;
-            if (c.Age > 30f) { Crates.RemoveAt(i); continue; }
+            if (!c.Treasure && c.Age > 30f) { Crates.RemoveAt(i); continue; }
             if (!Player.Dead && Vector2.Distance(c.Pos, Player.Pos) < 7f)
             {
-                if (c.Kind == 0) { Player.Hp = MathF.Min(Player.MaxHp, Player.Hp + 0.3f * Player.MaxHp); Banner = "REPARACION"; }
-                else { Player.Loadout.ReadyAll(); Banner = "MUNICION LISTA"; }
+                switch (c.Kind)
+                {
+                    case 0: RestoreFleet(); Banner = "FLOTA REPARADA"; break;
+                    case 1: Player.Shield++; Banner = "ANTIMISILES"; break;
+                    case 2: Player.ArmorTime = ArmorSeconds; Banner = "BLINDAJE -30% DANO"; break;
+                    case 3: Player.Loadout.ReadyAll(); Banner = "MUNICION LISTA"; break;
+                    default: Earn(120 * Level); Banner = $"+{120 * Level} $"; break;
+                }
                 BannerTime = 1.6f; PickupCount++; Score += 25; Crates.RemoveAt(i);
             }
         }
@@ -264,20 +292,37 @@ public sealed class World
     void SpawnWave()
     {
         Wave++;
-        Player.Hp = MathF.Min(Player.MaxHp, Player.Hp + 0.7f * Player.MaxHp); Player.Loadout.ReadyAll();
-        float a = (float)Rng.NextDouble() * MathF.Tau, hard = 1f + 0.2f * (Wave - 1);
+        Player.Hp = MathF.Min(Player.MaxHp, Player.Hp + 1.0f * Player.MaxHp); Player.Loadout.ReadyAll();
+        float a = (float)Rng.NextDouble() * MathF.Tau, hard = 1f + 0.12f * (Wave - 1) + 0.15f * (Level - 1);
+        float dmg = 1f + 0.035f * (Level - 1); int style = Math.Min(Armory.PerKind - 1, Level - 1);
         var dir = new Vector2(MathF.Sin(a), MathF.Cos(a)); var c = Player.Pos + dir * 115f;
         float face = MathF.Atan2(-dir.X, -dir.Y);
-        var ef = new Ship { Pos = c, Heading = face, Team = Team.Enemy, Length = 28f, Beam = 6f, Flagship = true, Bob = 0.4f, Hp = 300 * hard, MaxHp = 300 * hard, MaxSpeed = 9f + Wave * 0.6f, Bounty = 500 };
+        var ef = new Ship { Pos = c, Heading = face, Team = Team.Enemy, Length = 28f, Beam = 6f, Flagship = true, Bob = 0.4f, Hp = 300 * hard, MaxHp = 300 * hard, MaxSpeed = 9f + MathF.Min(Wave + Level, 14) * 0.5f, Bounty = 500, DmgMul = dmg, EnemyStyle = style };
         EnemyFlagship = ef; Ships.Add(ef);
-        int escorts = Math.Min(1 + Wave, 3); var side = new Vector2(-dir.Y, dir.X);
+        int escorts = Math.Min(2 + (Wave + Level - 2) / 4, 4); var side = new Vector2(-dir.Y, dir.X);
+        float eh = 120f * (1f + 0.07f * (Wave - 1) + 0.12f * (Level - 1));
+        var group = new List<Ship> { ef };
         for (int i = 0; i < escorts; i++)
         {
             float off = (i - (escorts - 1) * 0.5f) * 26f;
-            Ships.Add(new Ship { Pos = c + side * off - dir * 14f, Heading = face, Team = Team.Enemy, Bob = i * 1.3f, Hp = 120 * (1f + 0.1f * (Wave - 1)), MaxHp = 120 * (1f + 0.1f * (Wave - 1)), AiSide = i % 2 == 0 ? 1 : -1, Bounty = 100 });
+            var e = new Ship { Pos = c + side * off - dir * 14f, Heading = face, Team = Team.Enemy, Bob = i * 1.3f, Hp = eh, MaxHp = eh, AiSide = i % 2 == 0 ? 1 : -1, Bounty = 100, DmgMul = dmg, EnemyStyle = style };
+            Ships.Add(e); group.Add(e);
         }
-        for (int i = Ships.Count - 1; i >= Ships.Count - 1 - escorts; i--) { var s = Ships[i]; s.Loadout.Scale(2.0f / (1f + 0.08f * (Wave - 1))); s.AiFireTimer = 2f + (float)Rng.NextDouble() * 3f; }
+        foreach (var s in group) { s.Loadout.Scale(2.0f / (1f + 0.08f * (Wave - 1) + 0.02f * (Level - 1))); s.AiFireTimer = 2f + (float)Rng.NextDouble() * 3f; }
+        ScatterTreasures();
         Banner = $"OLEADA {Wave}"; BannerTime = 3f;
+    }
+
+    /// <summary>Three treasures per wave (repair, anti-missile, armour) hidden across the map, plus a cash chest from level 3.</summary>
+    void ScatterTreasures()
+    {
+        Crates.RemoveAll(c => c.Treasure && Vector2.Distance(c.Pos, Player.Pos) > 400f);
+        int n = Level >= 3 ? 4 : 3;
+        for (int k = 0; k < n; k++)
+        {
+            float ang = (float)Rng.NextDouble() * MathF.Tau, r = 25f + (float)Rng.NextDouble() * 85f;
+            Crates.Add(new Crate { Treasure = true, Kind = k < 3 ? k : 4, Pos = Player.Pos + new Vector2(MathF.Sin(ang), MathF.Cos(ang)) * r });
+        }
     }
 
     void Separate()
@@ -385,7 +430,11 @@ public sealed class World
                 }
                 p.Vel = dir * speed; p.Pos += p.Vel * dt;
                 foreach (var s in Ships)
-                    if (!s.Dead && Hostile(p.Team, s.Team) && p.Pos.Y < 3.5f && HitTest(s, p.Pos, 0.8f)) { Hit(s, p.Damage); Boom(p.Pos, 6f); p.Dead = true; return; }
+                    if (!s.Dead && Hostile(p.Team, s.Team) && p.Pos.Y < 3.5f && HitTest(s, p.Pos, 0.8f))
+                    {
+                        if (s.Shield > 0) { s.Shield--; s.ShieldFlash = 0.6f; Effects.Add(new Effect { Kind = FxKind.Explosion, Pos = p.Pos, Life = 1.0f, Size = 3f }); p.Dead = true; return; }
+                        Hit(s, p.Damage); Boom(p.Pos, 6f); p.Dead = true; return;
+                    }
                 if (p.Pos.Y <= 0f || p.Age > p.Life) { Effects.Add(new Effect { Kind = FxKind.Splash, Pos = p.Pos with { Y = 0 }, Life = 1.0f, Size = 3f }); p.Dead = true; }
                 break;
             }
@@ -401,6 +450,7 @@ public sealed class World
 
     void Hit(Ship s, float dmg)
     {
+        if (s.ArmorTime > 0f) dmg *= ArmorFactor;
         s.Hp -= dmg; s.Flash = 0.18f;
         if (s.Hp <= 0 && !s.Dead) { s.Hp = 0; s.Dead = true; Boom(new Vector3(s.Pos.X, 1.5f, s.Pos.Y), s.Length * 0.7f); }
     }

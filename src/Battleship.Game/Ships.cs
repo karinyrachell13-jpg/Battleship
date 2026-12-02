@@ -20,6 +20,11 @@ public sealed class Ship
     public float MaxSpeed = 10f;
     public float AiFireTimer, AiSide = 1f;
     public Loadout Loadout = new();
+    /// <summary>Equipped munitions (player/allies); enemies use EnemyStyle for the look only.</summary>
+    public WeaponDef? Torp, Miss, Air; public int EnemyStyle;
+    public float DmgMul = 1f;     // outgoing damage multiplier (enemy level scaling)
+    public int Shield;            // anti-missile charges
+    public float ArmorTime, ShieldFlash;   // -30% damage window, shield hit flash
     public bool Scored; public int Bounty = 100;
     /// <summary>Damaged ships slow down (down to 55% at 0 HP).</summary>
     public float SpeedFactor => 0.55f + 0.45f * Math.Clamp(Hp / MathF.Max(MaxHp, 1f), 0f, 1f);

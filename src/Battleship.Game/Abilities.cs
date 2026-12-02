@@ -34,6 +34,9 @@ public sealed class Loadout
 
     public void Scale(float f) { foreach (var a in All) a.Cooldown *= f; }
 
+    /// <summary>Applies the equipped munitions' reload multipliers.</summary>
+    public void Apply(WeaponDef t, WeaponDef m, WeaponDef a) { All[1].Cooldown *= t.CooldownMul; All[2].Cooldown *= m.CooldownMul; All[3].Cooldown *= a.CooldownMul; }
+
     public Ability this[AbilityKind k] => All[(int)k];
 
     public void Tick(float dt) { foreach (var a in All) a.Remaining = Math.Max(0f, a.Remaining - dt); }

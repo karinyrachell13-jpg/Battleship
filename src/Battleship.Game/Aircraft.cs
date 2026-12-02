@@ -9,7 +9,7 @@ public sealed class Aircraft
     public Vector3 Pos;
     public float Heading, Roll, Speed = 42f;
     public float Hp = 40f, MaxHp = 40f, TimeLeft = FlightTime, Age;
-    public int Bombs = 6, Missiles = 4;
+    public int Bombs = 6, Missiles = 4, Style; public float DmgMul = 1f;
     public float BombCd, MissileCd, GunCd;
     public bool Dead; public float DeadTimer;
     public Team Team; public Ship Owner = null!;
