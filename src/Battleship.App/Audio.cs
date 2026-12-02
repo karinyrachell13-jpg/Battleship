@@ -13,7 +13,9 @@ public sealed class Audio : IDisposable
     readonly Dictionary<string, Clip> clips = new();
     readonly List<Voice> voices = new();
     readonly Dictionary<string, Voice> loops = new();
-    IntPtr stream; bool ok; int debugT;
+    IAudioOut? sink; bool ok; int debugT;
+    /// <summary>Platform output factory (iOS installs an AVAudioEngine one); null = SDL3 stream.</summary>
+    public static Func<IAudioOut?>? OutFactory;
     public float Master = 0.8f;
     readonly float[] mix = new float[1024];
 
@@ -22,11 +24,9 @@ public sealed class Audio : IDisposable
         var sw0 = System.Diagnostics.Stopwatch.StartNew(); Synthesize(); if (Environment.GetEnvironmentVariable("BATTLESHIP_PERF") != null) Console.WriteLine($"startup: synthesize {sw0.ElapsedMilliseconds} ms");
         try
         {
-            if (!SDL.InitSubSystem(SDL.InitFlags.Audio)) { Console.WriteLine("audio: init failed " + SDL.GetError()); return; }
-            var spec = new SDL.AudioSpec { Format = SDL.AudioFormat.AudioF32LE, Channels = 2, Freq = Rate };
-            stream = SDL.OpenAudioDeviceStream(SDL.AudioDeviceDefaultPlayback, in spec, null, IntPtr.Zero);
-            if (stream == IntPtr.Zero) { Console.WriteLine("audio: open failed " + SDL.GetError()); return; }
-            SDL.ResumeAudioStreamDevice(stream); ok = true; if (Environment.GetEnvironmentVariable("BATTLESHIP_AUDIO_DEBUG") != null) Console.WriteLine($"audio: stream open, device {SDL.GetAudioDeviceName(SDL.GetAudioStreamDevice(stream))}");
+            sink = OutFactory != null ? OutFactory() : SdlAudioOut.Open();
+            ok = sink != null;
+            if (ok && Environment.GetEnvironmentVariable("BATTLESHIP_AUDIO_DEBUG") != null) Console.WriteLine($"audio: stream open, device {sink!.Name}");
         }
         catch (Exception ex) { Console.WriteLine("audio disabled: " + ex.Message); }
     }
@@ -73,7 +73,7 @@ public sealed class Audio : IDisposable
         if (!ok) return;
         int target = Rate * 2 * sizeof(float) / 8;   // ~125 ms queued
         int guard = 0;
-        while (SDL.GetAudioStreamQueued(stream) < target && guard++ < 8)
+        while (sink!.QueuedBytes < target && guard++ < 8)
         {
             Array.Clear(mix);
             int frames = mix.Length / 2;
@@ -96,14 +96,13 @@ public sealed class Audio : IDisposable
                 }
             }
             for (int i = 0; i < mix.Length; i++) { float x = mix[i]; mix[i] = x / (1f + MathF.Abs(x)) * 1.6f; }   // soft limiter
-            var h = GCHandle.Alloc(mix, GCHandleType.Pinned);
-            try { SDL.PutAudioStreamData(stream, h.AddrOfPinnedObject(), mix.Length * sizeof(float)); } finally { h.Free(); }
+            sink.Put(mix);
         }
-        if (debugT++ % 120 == 0 && Environment.GetEnvironmentVariable("BATTLESHIP_AUDIO_DEBUG") != null) Console.WriteLine($"audio: queued {SDL.GetAudioStreamQueued(stream)} bytes, voices {voices.Count}");
+        if (debugT++ % 120 == 0 && Environment.GetEnvironmentVariable("BATTLESHIP_AUDIO_DEBUG") != null) Console.WriteLine($"audio: queued {sink!.QueuedBytes} bytes, voices {voices.Count}");
         voices.RemoveAll(v => v.Done && !loops.ContainsValue(v));
     }
 
-    public void Dispose() { if (stream != IntPtr.Zero) SDL.DestroyAudioStream(stream); }
+    public void Dispose() => sink?.Dispose();
 
     // ── synthesis ──
     static float[] Gen(float seconds, Func<float, int, float> f) { var a = new float[(int)(seconds * Rate)]; for (int i = 0; i < a.Length; i++) a[i] = f(i / (float)Rate, i); return a; }
@@ -233,4 +232,33 @@ public sealed class Audio : IDisposable
         Add("choir", o, true, 0.8f);
     }
     readonly float[] lastTarget = new float[4];
+}
+
+/// <summary>Stereo float32 44.1 kHz output queue the mixer pushes into.</summary>
+public interface IAudioOut : IDisposable
+{
+    string Name { get; }
+    int QueuedBytes { get; }
+    void Put(float[] interleavedStereo);
+}
+
+sealed class SdlAudioOut : IAudioOut
+{
+    IntPtr stream;
+    public string Name => SDL.GetAudioDeviceName(SDL.GetAudioStreamDevice(stream)) ?? "";
+    public int QueuedBytes => SDL.GetAudioStreamQueued(stream);
+    public static SdlAudioOut? Open()
+    {
+        if (!SDL.InitSubSystem(SDL.InitFlags.Audio)) { Console.WriteLine("audio: init failed " + SDL.GetError()); return null; }
+        var spec = new SDL.AudioSpec { Format = SDL.AudioFormat.AudioF32LE, Channels = 2, Freq = 44100 };
+        var st = SDL.OpenAudioDeviceStream(SDL.AudioDeviceDefaultPlayback, in spec, null, IntPtr.Zero);
+        if (st == IntPtr.Zero) { Console.WriteLine("audio: open failed " + SDL.GetError()); return null; }
+        SDL.ResumeAudioStreamDevice(st); return new SdlAudioOut { stream = st };
+    }
+    public void Put(float[] d)
+    {
+        var h = GCHandle.Alloc(d, GCHandleType.Pinned);
+        try { SDL.PutAudioStreamData(stream, h.AddrOfPinnedObject(), d.Length * sizeof(float)); } finally { h.Free(); }
+    }
+    public void Dispose() { if (stream != IntPtr.Zero) SDL.DestroyAudioStream(stream); }
 }

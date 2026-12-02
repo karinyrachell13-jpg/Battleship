@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RootNamespace>Battleship.IOS</RootNamespace>
+    <AssemblyName>Battleship</AssemblyName>
+    <ApplicationId>com.memphis.battleship</ApplicationId>
+    <ApplicationTitle>Battleship</ApplicationTitle>
+    <MtouchLink>None</MtouchLink>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <ValidateXcodeVersion>false</ValidateXcodeVersion>
+    <NoWarn>$(NoWarn);CA1416;CS8981</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Battleship.Platform\Battleship.Platform.csproj" />
+    <ProjectReference Include="..\Battleship.Render\Battleship.Render.csproj" />
+    <ProjectReference Include="..\Battleship.Shaders\Battleship.Shaders.csproj" />
+    <ProjectReference Include="..\Battleship.Game\Battleship.Game.csproj" />
+  </ItemGroup>
+
+  <!-- the game itself is shared with the desktop app (everything except its Entry.cs) -->
+  <ItemGroup>
+    <Compile Include="..\Battleship.App\Program.cs" Link="Shared\Program.cs" />
+    <Compile Include="..\Battleship.App\Audio.cs" Link="Shared\Audio.cs" />
+    <Compile Include="..\Battleship.App\UltimateRegistry.cs" Link="Shared\UltimateRegistry.cs" />
+  </ItemGroup>
+
+  <!-- MoltenVK (Vulkan on Metal) is linked into the executable: iOS apps cannot load loose dylibs -->
+  <ItemGroup>
+    <NativeReference Include="$(MSBuildThisFileDirectory)native\libMoltenVK.a">
+      <Kind>Static</Kind>
+      <ForceLoad>true</ForceLoad>
+      <Frameworks>Metal QuartzCore IOSurface UIKit Foundation CoreGraphics</Frameworks>
+      <LinkerFlags>-lc++</LinkerFlags>
+      <SmartLink>false</SmartLink>
+    </NativeReference>
+  </ItemGroup>
+
+  <!-- mobile-tier game data: reduced models, UI, fx, audio (the multi-hundred-MB "high" and raw models stay out of the app) -->
+  <ItemGroup>
+    <BundleResource Include="..\..\assets\models\mobile\*.glb" LogicalName="assets/models/mobile/%(Filename)%(Extension)" />
+    <BundleResource Include="..\..\assets\audio\**\*" LogicalName="assets/audio/%(RecursiveDir)%(Filename)%(Extension)" />
+    <BundleResource Include="..\..\assets\ui\**\*" LogicalName="assets/ui/%(RecursiveDir)%(Filename)%(Extension)" />
+    <BundleResource Include="..\..\assets\fx\**\*" LogicalName="assets/fx/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

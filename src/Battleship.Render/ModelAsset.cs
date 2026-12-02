@@ -51,7 +51,7 @@ public static class GlbLoader
         opt ??= new ModelLoadOptions();
         var modelsDir = Path.GetDirectoryName(glbPath) ?? ".";
         if (Path.GetFileName(modelsDir) is "mobile" or "high") modelsDir = Path.GetDirectoryName(modelsDir) ?? ".";
-        var dir = Path.Combine(Path.GetDirectoryName(modelsDir) ?? ".", "cache");
+        var dir = CacheDirOverride ?? Path.Combine(Path.GetDirectoryName(modelsDir) ?? ".", "cache");
         var sub = Path.GetFileName(Path.GetDirectoryName(glbPath)); var tag = sub is "mobile" or "high" ? "." + sub : "";
         var cache = Path.Combine(dir, Path.GetFileNameWithoutExtension(glbPath) + tag + $".{opt.TargetLength:0.##}.{opt.ExtraYaw:0.###}.t{opt.MaxAlbedo}.bsm");
         if (File.Exists(cache) && File.GetLastWriteTimeUtc(cache) > File.GetLastWriteTimeUtc(glbPath))
@@ -63,6 +63,9 @@ public static class GlbLoader
         WriteCache(cache, asset);
         return asset;
     }
+
+    /// <summary>Writable cache folder for platforms whose asset folder is read-only (the iOS app bundle).</summary>
+    public static string? CacheDirOverride;
 
     static void WriteCache(string path, ModelAsset a)
     {

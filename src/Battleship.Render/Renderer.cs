@@ -24,7 +24,9 @@ public sealed unsafe partial class Renderer : IDisposable
     public float RenderScale = 1f;
     Extent2D sceneExtent;
     public readonly System.Numerics.Vector4[] Shadows = new System.Numerics.Vector4[16];
-    readonly Vk vk = Vk.GetApi();
+    /// <summary>Platform hook for resolving the Vulkan loader (iOS links MoltenVK statically and resolves symbols from the main program).</summary>
+    public static Func<Vk>? VkApiFactory;
+    readonly Vk vk = (VkApiFactory ?? Vk.GetApi)();
     Instance instance; PhysicalDevice phys; Device device; Queue queue; uint qfam;
     SurfaceKHR surface; Silk.NET.Vulkan.Extensions.KHR.KhrSurface? ksurface; Silk.NET.Vulkan.Extensions.KHR.KhrSwapchain? kswap;
     SwapchainKHR swapchain; Image[] images = []; ImageView[] views = []; Framebuffer[] fbs = [];
