@@ -27,6 +27,7 @@ public static class Profile
 
     public static void Load()
     {
+        if (int.TryParse(Environment.GetEnvironmentVariable("BATTLESHIP_TIER"), out var tier)) { for (int k = 0; k < 3; k++) { Owned[k][Math.Clamp(tier, 0, 19)] = true; Equipped[k] = Math.Clamp(tier, 0, 19); } Persist = false; return; }   // preview a munition tier without touching the save
         try
         {
             if (!File.Exists(Path_)) { if (Environment.GetEnvironmentVariable("BATTLESHIP_MONEY") is { } m && int.TryParse(m, out var mm)) Money = mm; return; }

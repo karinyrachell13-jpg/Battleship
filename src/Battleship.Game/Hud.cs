@@ -272,12 +272,14 @@ public sealed class Hud
         }
     }
 
-    public void BuildResult(List<float> o, bool victory, float time, int score = 0, int best = 0)
+    public void BuildResult(List<float> o, bool victory, float time, int score = 0, int best = 0, int money = 0, int level = 1)
     {
         BitmapFont.DrawShadow(o, victory ? "VICTORIA" : "DERROTA", W * 0.5f, H * 0.36f, 9 * u, victory ? new(1f, 0.85f, 0.3f) : new(1f, 0.35f, 0.35f), 1f);
         BitmapFont.DrawShadow(o, $"PUNTOS {score}", W * 0.5f, H * 0.36f + 100 * u, 4f * u, new(1, 1, 1), 0.95f);
         BitmapFont.DrawShadow(o, score >= best && score > 0 ? "NUEVO RECORD!" : $"RECORD {best}", W * 0.5f, H * 0.36f + 128 * u, 3f * u, new(1f, 0.85f, 0.3f), 0.9f);
-        BitmapFont.DrawShadow(o, "TOCA PARA REINICIAR", W * 0.5f, H * 0.36f + 62 * u, 3.2f * u, new(1, 1, 1), 0.5f + 0.4f * MathF.Sin(time * 3f));
+        BitmapFont.DrawShadow(o, "TOCA PARA CONTINUAR", W * 0.5f, H * 0.36f + 62 * u, 3.2f * u, new(1, 1, 1), 0.5f + 0.4f * MathF.Sin(time * 3f));
+        BitmapFont.DrawShadow(o, $"DINERO GANADO $ {money}", W * 0.5f, H * 0.36f + 156 * u, 3.4f * u, new(0.5f, 1f, 0.55f), 0.95f);
+        if (victory) BitmapFont.DrawShadow(o, level < Profile.Levels ? $"NIVEL {level + 1} DESBLOQUEADO" : "CAMPANA COMPLETADA", W * 0.5f, H * 0.36f + 182 * u, 3f * u, new(0.4f, 0.9f, 1f), 0.95f);
         var c = victory ? new Vector3(1f, 0.82f, 0.25f) : new Vector3(0.9f, 0.15f, 0.18f);
         Add(o, W * 0.5f, H * 0.5f, W * 0.5f, H * 0.5f, 2, 0, c * 0.3f, 0.35f, 0);
         float pulse = 1f + 0.06f * MathF.Sin(time * 4f);

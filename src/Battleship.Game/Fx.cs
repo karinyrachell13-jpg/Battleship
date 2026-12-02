@@ -14,14 +14,21 @@ public static class Fx
         foreach (var e in w.Effects) { if (e.Kind == FxKind.Explosion) Emitters.Explosion(parts, e); else Emitters.Splash(parts, e); }
         foreach (var p in w.Projectiles)
             switch (p.Kind) { case ProjKind.Missile: Emitters.MissileTrail(parts, p, time); break; case ProjKind.Torpedo: Emitters.TorpedoWake(parts, p, time); break; case ProjKind.Shell: Emitters.Shell(parts, p, time); break; case ProjKind.Bullet: Emitters.Bullet(parts, p); break; case ProjKind.Bomb: Emitters.Bomb(parts, p); break; }
-        foreach (var sh in w.Ships) { Emitters.ShipWake(parts, sh, time); Emitters.ShipDamage(parts, sh, time); }
+        foreach (var sh in w.Ships)
+        {
+            Emitters.ShipWake(parts, sh, time); Emitters.ShipDamage(parts, sh, time);
+            if (sh.Dead) continue;
+            var at = new Vector3(sh.Pos.X, 1.6f, sh.Pos.Y);
+            if (sh.Shield > 0) { parts.Add(PK.Flash, at, sh.Length * (1.3f + 0.05f * MathF.Sin(time * 5f)), new(0.4f, 0.85f, 1f), 0.28f + sh.ShieldFlash, time, 9, 0.3f); parts.Add(PK.Haze, at, sh.Length * 1.1f, new(0.5f, 0.9f, 1f), 0.25f, 0f, 15, 0.3f); }
+            if (sh.ArmorTime > 0f) for (int i = 0; i < 4; i++) { float ang = time * 1.6f + i * 1.5708f; parts.Add(PK.Ember, at + new Vector3(MathF.Sin(ang), 0.2f * MathF.Sin(ang * 2f), MathF.Cos(ang)) * sh.Length * 0.55f, 0.35f, new(0.75f, 0.5f, 1f), 1f, 0f, 14, i / 4f); }
+        }
         foreach (var cr in w.Crates)
         {
             Emitters.CrateGlow(parts, cr, time);
-            float bob = MathF.Sin(time * 2f + cr.Pos.X) * 0.2f; var col = cr.Kind == 0 ? new Vector3(0.2f, 0.85f, 0.4f) : new Vector3(0.95f, 0.55f, 0.15f);
-            m.Transform = Matrix4x4.CreateRotationY(time * 1.1f + cr.Pos.X) * Matrix4x4.CreateTranslation(cr.Pos.X, 0.6f + bob, cr.Pos.Y);
-            m.Box(Vector3.Zero, new(1.8f, 1.2f, 1.8f), col * 0.8f);
-            m.Box(new(0, 0.62f, 0), new(1.9f, 0.14f, 0.5f), new(1f, 1f, 1f)); m.Box(new(0, 0.62f, 0), new(0.5f, 0.14f, 1.9f), new(1f, 1f, 1f));
+            float bob = MathF.Sin(time * 2f + cr.Pos.X) * 0.2f; var col = Emitters.CrateColor(cr.Kind); float k = cr.Treasure ? 1.5f : 1f;
+            m.Transform = Matrix4x4.CreateRotationY(time * 1.1f + cr.Pos.X) * Matrix4x4.CreateTranslation(cr.Pos.X, 0.6f * k + bob, cr.Pos.Y);
+            m.Box(Vector3.Zero, new(1.8f * k, 1.2f * k, 1.8f * k), col * 0.8f);
+            m.Box(new(0, 0.62f * k, 0), new(1.9f * k, 0.14f, 0.5f * k), new(1f, 1f, 1f)); m.Box(new(0, 0.62f * k, 0), new(0.5f * k, 0.14f, 1.9f * k), new(1f, 1f, 1f));
         }
         m.Transform = Matrix4x4.Identity;
         if (w.Plane is { } pl0) Emitters.PlaneTrail(parts, pl0);

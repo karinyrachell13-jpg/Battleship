@@ -26,10 +26,14 @@ public static class BitmapFont
         A('9', ".###./#...#/#...#/.####/....#/....#/.###."); A('.', "...../...../...../...../...../.##../.##.."); A(':', "...../.##../.##../...../.##../.##../.....");
         A('!', "..#../..#../..#../..#../..#../...../..#.."); A('-', "...../...../...../#####/...../...../....."); A('/', "....#/....#/...#./..#../.#.../#..../#....");
         A('%', "##..#/##.#./...#./..#../.#.../#.##./#..##"); A(' ', "...../...../...../...../...../...../.....");
+        A('$', "..#../.####/#.#../.###./..#.#/####./..#.."); A('+', "...../..#../..#../#####/..#../..#../....."); A('x', "...../#...#/.#.#./..#../.#.#./#...#/.....");
         return d;
     }
 
     public static float Width(string s, float p) => s.Length == 0 ? 0 : (s.Length * 6 - 1) * p;
+
+    public enum Align { Center, Left }
+    public static void Draw(List<float> o, string s, float x, float cy, float p, Vector3 color, float alpha, Align a) => Draw(o, s, a == Align.Left ? x + Width(s, p) * 0.5f : x, cy, p, color, alpha);
 
     /// <summary>Draws text centred on (cx, cy) with pixel size p. Lower-case is upper-cased; unknown glyphs are skipped.</summary>
     public static void Draw(List<float> o, string s, float cx, float cy, float p, Vector3 color, float alpha)

@@ -30,7 +30,7 @@ public sealed unsafe partial class Renderer : IDisposable
     Format format; Extent2D extent; RenderPass pass;
     DescriptorSetLayout dsl; PipelineLayout layout; Pipeline oceanPipeline; DescriptorPool pool;
     ShaderModule oceanModule, shipModule, uiModule; Pipeline shipPipeline, uiPipeline;
-    const int MaxUi = 4096; Buffer[] uibuf = new Buffer[Frames]; DeviceMemory[] uimem = new DeviceMemory[Frames]; float*[] uiptr = new float*[Frames];
+    const int MaxUi = 16384; Buffer[] uibuf = new Buffer[Frames]; DeviceMemory[] uimem = new DeviceMemory[Frames]; float*[] uiptr = new float*[Frames];
     Image depthImg; DeviceMemory depthMem; ImageView depthView; const Format DepthFormat = Format.D32Sfloat;
     const int MaxVerts = 120000; Buffer[] vbuf = new Buffer[Frames]; DeviceMemory[] vmem = new DeviceMemory[Frames]; float*[] vptr = new float*[Frames];
     CommandPool cmdPool; CommandBuffer[] cmds = new CommandBuffer[Frames];

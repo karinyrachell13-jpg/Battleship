@@ -86,11 +86,14 @@ if (ModelPath("carrier") is { } carrierPath)
 }
 using var audio = new Audio();
 var menu = new Menu();
-bool menuStartOpen = Environment.GetEnvironmentVariable("BATTLESHIP_DEMO") == null && Environment.GetEnvironmentVariable("BATTLESHIP_ICON") == null;
+bool menuStartOpen = Environment.GetEnvironmentVariable("BATTLESHIP_DEMO") == null && Environment.GetEnvironmentVariable("BATTLESHIP_LINEUP") == null && Environment.GetEnvironmentVariable("BATTLESHIP_ICON") == null;
 Quality.Load(menu);
+Profile.Persist = menuStartOpen && Environment.GetEnvironmentVariable("BATTLESHIP_SELFTEST") == null;   // demos / icon renders never touch the save file
+Profile.Load();
+if (int.TryParse(Environment.GetEnvironmentVariable("BATTLESHIP_LEVEL"), out var envLevel)) menu.SelectedLevel = Math.Clamp(envLevel, 1, Profile.Levels);
 menu.Open = menuStartOpen;
 var perfOn = Environment.GetEnvironmentVariable("BATTLESHIP_PERF") != null; float perfSum = 0, perfMax = 0; int perfN = 0, perfT = 0;
-if (Environment.GetEnvironmentVariable("BATTLESHIP_MENU") is { } mm) { menu.Open = true; if (mm == "pause") menu.OpenPause(); else if (mm == "settings") { menu.OpenPause(); menu.Screen = MenuScreen.Settings; } }
+if (Environment.GetEnvironmentVariable("BATTLESHIP_MENU") is { } mm) { menu.Open = true; if (mm == "levels") menu.Screen = MenuScreen.Levels; else if (mm == "armory") menu.Screen = MenuScreen.Armory; else if (mm == "pause") menu.OpenPause(); else if (mm == "settings") { menu.OpenPause(); menu.Screen = MenuScreen.Settings; } }
 int lastPickups = 0, lastWave = 1;
 var seenProj = new HashSet<Projectile>(ReferenceEqualityComparer.Instance); var seenFx = new HashSet<Effect>(ReferenceEqualityComparer.Instance); float gunCool = 0, lastResultSfx = 0; bool resultPlayed = false;
 var fxDir = Path.GetDirectoryName(FindAsset("fx/KENNEY_LICENSE.txt") ?? "") ?? "";
@@ -102,14 +105,15 @@ var particles = new ParticleBatch(); var particleData = new List<float>(); var p
 var instances = new List<float>();
 var batches = new List<ModelBatch>();
 
-var world = World.CreateDefault();
+var world = World.CreateDefault(1, menu.SelectedLevel);
 var cam = new Camera();
 var mesh = new MeshBuilder();
 var hud = new Hud();
 var ui = new List<float>();
 var sw = Stopwatch.StartNew();
-float last = 0, zoom = 78f, resultTime = 0, chaseTimer = 0;
+float last = 0, zoom = Environment.GetEnvironmentVariable("BATTLESHIP_LINEUP") != null ? 26f : 78f, resultTime = 0, chaseTimer = 0;
 Projectile? chase = null;
+int lineupKind = int.TryParse(Environment.GetEnvironmentVariable("BATTLESHIP_LINEUP"), out var lk) ? lk : -1;
 var demoMode = Environment.GetEnvironmentVariable("BATTLESHIP_DEMO") ?? "";
 bool demo = demoMode != "", demoAir = demoMode == "2";
 float demoBomb = 0;
@@ -149,14 +153,15 @@ while (!window.ShouldClose)
     { if (!menu.Open) { menu.OpenPause(); audio.Play("click"); } else if (menu.Screen == MenuScreen.Pause) { menu.Open = false; audio.Play("click"); } }
     if (menu.Open)
     {
-        var act = menu.Update(window.PointerEvents, w, h);
+        var act = menu.Update(window.PointerEvents, w, h, window.WheelDelta);
         if (act is MenuAction.Back or MenuAction.Play or MenuAction.Resume or MenuAction.Restart) Quality.Save(menu);
-        if (act != MenuAction.None) audio.Play(act == MenuAction.Play ? "confirm" : "click");
-        if (act is MenuAction.Play or MenuAction.Restart) { world = World.CreateDefault(Environment.TickCount); resultTime = 0; chase = null; resultPlayed = false; lastWave = 1; lastPickups = 0; seenProj.Clear(); seenFx.Clear(); window.SetTitle("Battleship"); window.PointerEvents.Clear(); window.KeyPressed.Clear(); continue; }
+        if (act != MenuAction.None) audio.Play(act is MenuAction.Play or MenuAction.Bought ? "confirm" : act == MenuAction.Denied ? "lose" : "click", act == MenuAction.Denied ? 0.35f : 1f);
+        if (act is MenuAction.Play or MenuAction.Restart) { world = World.CreateDefault(Environment.TickCount, menu.SelectedLevel); resultTime = 0; chase = null; resultPlayed = false; lastWave = 1; lastPickups = 0; seenProj.Clear(); seenFx.Clear(); window.SetTitle("Battleship"); window.PointerEvents.Clear(); window.KeyPressed.Clear(); continue; }
         if (act == MenuAction.Quit) window.ShouldClose = true;
         window.PointerEvents.Clear(); window.KeyPressed.Clear(); window.Down.Clear();
     }
     bool paused = menu.Open;
+    { int gain = world.TakeMoney(); if (gain != 0) Profile.Money += gain; }
     if (demo) player.Hp = player.MaxHp;   // demo only: keep the flagship alive to exercise other systems
     if (demo)   // scripted input: hold the stick to the north-east and fire everything on a loop
     {
@@ -226,12 +231,12 @@ while (!window.ShouldClose)
     {
         resultTime += dt; world.Update(dt);
         if (resultTime > 1.5f && (window.KeyPressed.Contains(SDL.Keycode.R) || window.PointerEvents.Any(e => e.Kind == PointerKind.Down)))
-        { world = World.CreateDefault(Environment.TickCount); resultTime = 0; chase = null; resultPlayed = false; lastWave = 1; lastPickups = 0; seenProj.Clear(); seenFx.Clear(); window.SetTitle("Battleship"); continue; }
-        if (resultTime < dt * 2) window.SetTitle(world.Victory ? "Battleship - VICTORIA (R / toque para reiniciar)" : "Battleship - DERROTA (R / toque para reiniciar)");
+        { menu.OpenLevels(); window.PointerEvents.Clear(); window.KeyPressed.Clear(); resultTime = 0; continue; }
+        if (resultTime < dt * 2) window.SetTitle(world.Victory ? "Battleship - VICTORIA (toca para continuar)" : "Battleship - DERROTA (toca para continuar)");
     }
 
     // Camera: tactical top-down, or a low chase view behind the player's torpedo / missile
-    zoom = Math.Clamp(zoom * hud.PinchZoom - window.WheelDelta * 3f, 30f, 160f); window.WheelDelta = 0;
+    zoom = Math.Clamp(zoom * hud.PinchZoom - window.WheelDelta * 3f, lineupKind >= 0 ? 20f : 30f, 160f); window.WheelDelta = 0;
     float k2 = 1f - MathF.Exp(-7f * dt);
     bool chasing = chase != null && !chase.Dead && chaseTimer > 0 && !over;
     chaseTimer -= dt;
@@ -288,22 +293,32 @@ while (!window.ShouldClose)
     if (jetModel != null && world.Plane is { } jp)
     {
         int first = instances.Count / Renderer.InstanceFloats;
-        instances.AddRange([jp.Pos.X, jp.Pos.Y, jp.Pos.Z, jp.Heading, 1f, 0f, 0f, jp.Roll]);
+        instances.AddRange([jp.Pos.X, jp.Pos.Y, jp.Pos.Z, jp.Heading, 1f, 40f + jp.Style, 0f, jp.Roll]);   // slot 5 = munition code (kind*20 + style) for the shader variants
         batches.Add(new ModelBatch(jetModel, first, 1));
     }
     if (torpedoModel != null)
     {
         int first = instances.Count / Renderer.InstanceFloats, n = 0;
         foreach (var pr in world.Projectiles)
-            if (pr.Kind == ProjKind.Torpedo && !pr.Dead) { instances.AddRange([pr.Pos.X, pr.Pos.Y, pr.Pos.Z, MathF.Atan2(pr.Dir.X, pr.Dir.Z), 1f, 0f, 0f, t * 6f]); n++; }
+            if (pr.Kind == ProjKind.Torpedo && !pr.Dead) { instances.AddRange([pr.Pos.X, pr.Pos.Y, pr.Pos.Z, MathF.Atan2(pr.Dir.X, pr.Dir.Z), 1f, (float)pr.Style, 0f, t * 6f]); n++; }
         if (n > 0) batches.Add(new ModelBatch(torpedoModel, first, n));
     }
     if (missileModel != null)
     {
         int first = instances.Count / Renderer.InstanceFloats, n = 0;
         foreach (var pr in world.Projectiles)
-            if (pr.Kind == ProjKind.Missile && !pr.Dead) { instances.AddRange([pr.Pos.X, pr.Pos.Y, pr.Pos.Z, MathF.Atan2(pr.Dir.X, pr.Dir.Z), 1f, 0f, 0f, t * 8f]); n++; }
+            if (pr.Kind == ProjKind.Missile && !pr.Dead) { instances.AddRange([pr.Pos.X, pr.Pos.Y, pr.Pos.Z, MathF.Atan2(pr.Dir.X, pr.Dir.Z), 1f, 20f + pr.Style, 0f, t * 8f]); n++; }
         if (n > 0) batches.Add(new ModelBatch(missileModel, first, n));
+    }
+    if (lineupKind >= 0)   // debug: a 5x4 grid of the 20 shader looks of one munition kind, hovering over the flagship (BATTLESHIP_LINEUP=0 torpedo, 1 missile, 2 jet)
+    {
+        var lm = lineupKind == 0 ? torpedoModel : lineupKind == 1 ? missileModel : jetModel;
+        if (lm != null)
+        {
+            int first = instances.Count / Renderer.InstanceFloats;
+            for (int i = 0; i < 20; i++) instances.AddRange([player.Pos.X + (i % 5 - 2) * 9f, 4f, player.Pos.Y + (i / 5 - 1.5f) * 8f, 0.6f, lineupKind == 2 ? 0.8f : 3.2f, lineupKind * 20f + i, 0f, t * 0.8f]);
+            batches.Add(new ModelBatch(lm, first, 20));
+        }
     }
     Fx.Build(mesh, world, t, particles);
     particles.Flatten(particleData, particleCounts);
@@ -336,7 +351,9 @@ while (!window.ShouldClose)
         if (seenProj.Count > 600) seenProj.IntersectWith(world.Projectiles);
         if (seenFx.Count > 600) seenFx.IntersectWith(world.Effects);
         foreach (var f in hud.Fired) if (f == AbilityKind.Aircraft) audio.Play("launch");
-        if (over && !resultPlayed) { resultPlayed = true; audio.Play(world.Victory ? "win" : "lose"); if (world.Score > Quality.Best) { Quality.Best = world.Score; Quality.Save(menu); } }
+        if (over && !resultPlayed) { resultPlayed = true; audio.Play(world.Victory ? "win" : "lose"); if (world.Score > Quality.Best) { Quality.Best = world.Score; Quality.Save(menu); }
+            if (world.Victory) { Profile.Unlocked = Math.Max(Profile.Unlocked, Math.Min(Profile.Levels, world.Level + 1)); Profile.BestScore[world.Level] = Math.Max(Profile.BestScore[world.Level], world.Score); }
+            Profile.Save(); }
         if (world.PickupCount != lastPickups) { lastPickups = world.PickupCount; audio.Play("confirm"); }
         if (world.Wave != lastWave) { lastWave = world.Wave; if (world.Wave > 1) audio.Play("win", 0.5f); }
         audio.Loop("ocean", 0.5f);
@@ -345,12 +362,12 @@ while (!window.ShouldClose)
         audio.Update();
     }
     ui.Clear();
-    if (!(menu.Open && menu.Screen == MenuScreen.Title))
+    if (!(menu.Open && menu.Screen is MenuScreen.Title or MenuScreen.Levels or MenuScreen.Armory))
     {
         hud.Build(ui, player.Loadout, player.Hp / player.MaxHp, world.EnemyFlagship is { } ef ? ef.Hp / ef.MaxHp : 0f, t, world.Plane);
         hud.BuildMinimap(ui, world);
         hud.BuildStatus(ui, world, t);
-        if (over) hud.BuildResult(ui, world.Victory, t, world.Score, Quality.Best);
+        if (over) hud.BuildResult(ui, world.Victory, t, world.Score, Quality.Best, world.MoneyEarned, world.Level);
     }
     if (menu.Open) menu.Build(ui, t);
     var sg = cam.Build(t, h == 0 ? 1f : (float)w / h);
@@ -394,5 +411,5 @@ while (!window.ShouldClose)
     renderer.Draw(sg, CollectionsMarshal.AsSpan(mesh.Data), CollectionsMarshal.AsSpan(ui), CollectionsMarshal.AsSpan(batches), CollectionsMarshal.AsSpan(instances));
 }
 
-Quality.Save(menu);
+Quality.Save(menu); Profile.Save();
 return 0;

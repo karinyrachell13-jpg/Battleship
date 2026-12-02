@@ -131,10 +131,10 @@ public static class Emitters
 
     public static void MissileTrail(ParticleBatch b, Projectile p, float time)
     {
-        var d = p.Dir; var tail = p.Pos - d * 1.6f; int sd = p.GetHashCode();
-        b.Add(PK.Fire, tail, 1.6f + 0.35f * MathF.Sin(time * 50f), new(1f, 1f, 1f), 1f, time * 3f, 5, 0.12f, 0.3f);
-        b.Add(PK.Fire, tail - d * 1.2f, 1.1f, new(1f, 1f, 1f), 1f, time * 5f, 6, 0.3f, 0.7f);
-        b.Add(PK.Flash, tail, 1.9f, new(1f, 0.8f, 0.5f), 0.8f, time, 9, 0.25f);
+        var d = p.Dir; var tail = p.Pos - d * 1.6f; int sd = p.GetHashCode(); var tc = p.Style > 0 ? Armory.TintFor(1, p.Style) : Vector3.One;
+        b.Add(PK.Fire, tail, 1.6f + 0.35f * MathF.Sin(time * 50f), tc, 1f, time * 3f, 5, 0.12f, 0.3f);
+        b.Add(PK.Fire, tail - d * 1.2f, 1.1f, tc, 1f, time * 5f, 6, 0.3f, 0.7f);
+        b.Add(PK.Flash, tail, 1.9f, p.Style > 0 ? tc : new(1f, 0.8f, 0.5f), 0.8f, time, 9, 0.25f);
         b.Add(PK.Haze, tail - d * 2f, 3.2f, new(1f, 1f, 1f), 0.7f, 0f, 15, 0.3f);
         for (int i = 0; i < 10; i++)
         {
@@ -142,7 +142,7 @@ public static class Emitters
             var pos = p.Pos - d * (2.4f + i * 1.15f) + new Vector3(0, 0.06f * i + 0.3f * MathF.Sin(i * 1.7f + sd), 0.0f);
             b.Add(PK.Smoke, pos, 0.3f + 0.09f * i, new(1f, 1f, 1f), 0.4f, i * 0.9f, i % 3, a, 0f);
         }
-        for (int i = 0; i < 5; i++) b.Add(PK.Ember, tail - d * (1f + i * 0.9f) + new Vector3(0.2f * MathF.Sin(time * 20f + i), 0.15f * MathF.Cos(time * 17f + i), 0), 0.18f, new(1f, 0.6f, 0.2f), 1f, 0f, 14, i / 5f, i * 0.37f);
+        for (int i = 0; i < 5; i++) b.Add(PK.Ember, tail - d * (1f + i * 0.9f) + new Vector3(0.2f * MathF.Sin(time * 20f + i), 0.15f * MathF.Cos(time * 17f + i), 0), 0.18f, p.Style > 0 ? tc : new(1f, 0.6f, 0.2f), 1f, 0f, 14, i / 5f, i * 0.37f);
     }
 
     /// <summary>Soft drop shadow on the water, cast away from the sun (-0.45, -0.5): overlapping dark blobs along the hull.</summary>
@@ -186,9 +186,11 @@ public static class Emitters
     }
 
     /// <summary>Glow and sparkle over a floating supply crate.</summary>
+    public static Vector3 CrateColor(int kind) => kind switch { 0 => new(0.3f, 1f, 0.5f), 1 => new(0.4f, 0.85f, 1f), 2 => new(0.75f, 0.5f, 1f), 3 => new(1f, 0.65f, 0.25f), _ => new(1f, 0.85f, 0.3f) };
+
     public static void CrateGlow(ParticleBatch b, Crate c, float time)
     {
-        var col = c.Kind == 0 ? new Vector3(0.3f, 1f, 0.5f) : new Vector3(1f, 0.65f, 0.25f);
+        var col = CrateColor(c.Kind);
         var at = new Vector3(c.Pos.X, 1.2f, c.Pos.Y);
         b.Add(PK.Flash, at, 4.2f + 0.8f * MathF.Sin(time * 4f), col, 0.55f, time, 9, 0.3f);
         for (int i = 0; i < 4; i++) { float a = (time * 0.6f + i / 4f) % 1f; b.Add(PK.Ember, at + new Vector3(MathF.Sin(i * 2f + time) * 1.2f, a * 3.5f, MathF.Cos(i * 2f + time) * 1.2f), 0.22f, col, 1f - a, 0f, 14, a); }
@@ -215,7 +217,7 @@ public static class Emitters
 
     public static void TorpedoWake(ParticleBatch b, Projectile p, float time)
     {
-        var d = p.Dir;
+        var d = p.Dir; var tc = p.Style > 0 ? Armory.TintFor(0, p.Style) : new Vector3(0.7f, 0.95f, 1f);
         for (int i = 0; i < 12; i++)
         {
             float a = i / 12f;
@@ -225,9 +227,9 @@ public static class Emitters
         for (int i = 0; i < 8; i++)
         {
             var pos = new Vector3(p.Pos.X - d.X * (1.5f + i * 1.7f) + 0.5f * MathF.Sin(time * 9f + i * 2f), 0.3f + 0.25f * MathF.Sin(time * 6f + i), p.Pos.Z - d.Z * (1.5f + i * 1.7f) + 0.5f * MathF.Cos(time * 8f + i));
-            b.Add(PK.Ember, pos, 0.14f, new(0.7f, 0.95f, 1f), 1f, 0f, 14, i / 8f, i * 0.31f);
+            b.Add(PK.Ember, pos, 0.14f, tc, 1f, 0f, 14, i / 8f, i * 0.31f);
         }
-        b.Add(PK.Flash, p.Pos + new Vector3(0, 0.3f, 0), 1.0f, new(0.6f, 0.95f, 1f), 0.6f, 0f, 9, 0.35f);
+        b.Add(PK.Flash, p.Pos + new Vector3(0, 0.3f, 0), 1.0f + p.Style * 0.05f, p.Style > 0 ? tc : new(0.6f, 0.95f, 1f), 0.6f, 0f, 9, 0.35f);
     }
 
     public static void Shell(ParticleBatch b, Projectile p, float time)

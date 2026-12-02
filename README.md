@@ -39,3 +39,11 @@ native-path resolution; these are the main blockers for the Android/iOS ports.
 `dotnet run --project tests/Battleship.Sim -c Release -- 100 1` plays the 3-wave campaign headless with a bot
 (args: games, skill 0..1) and prints per-wave deaths, clear time and damage by source. Current tuning:
 skill 1 wins ~43%, skill 0.4 wins ~11% (the bot does not use the aircraft).
+
+## Campaign, armoury and treasures
+
+- 20 levels; level N has N+1 waves. Money is earned per kill (+ chests, + victory bonus) and spent in ARMAMENTO.
+- 3 x 20 munitions (torpedoes, missiles, aircraft payloads): the same Tripo models, a different shader look per tier (`ShipPbr`, instance code = kind*20 + style).
+- Treasures scattered per wave: repair (flagship + fleet), anti-missile shield (absorbs the next missile), armour (-30% damage for 25 s).
+- Debug env: `BATTLESHIP_LEVEL`, `BATTLESHIP_MONEY`, `BATTLESHIP_TIER=0..19` (preview a tier), `BATTLESHIP_LINEUP=0|1|2` (shows the 20 looks), `BATTLESHIP_MENU=levels|armory`.
+- Progression balance: `dotnet run --project tests/Battleship.Sim -c Release -- 30 1 0`.

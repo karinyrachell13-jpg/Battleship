@@ -116,6 +116,22 @@ public class ShipPbr
         return vec3(FClamp(a.X / d.X, 0.0f, 1.0f), FClamp(a.Y / d.Y, 0.0f, 1.0f), FClamp(a.Z / d.Z, 0.0f, 1.0f));
     }
 
+    static float Hash21(vec2 p)
+    {
+        return Fract(Sin(OpDot(p, vec2(127.1f, 311.7f))) * 43758.5453f);
+    }
+
+    /// <summary>Tier colour: the same hue walk as Armory.TintFor so the shop card and the projectile agree.</summary>
+    static vec3 TierTint(float kind, float style)
+    {
+        float h = Fract(style * 0.137f + kind * 0.31f);
+        float s = FClamp(0.8f + 0.01f * style, 0.0f, 1.0f);
+        float r = FClamp(FAbs(h * 6.0f - 3.0f) - 1.0f, 0.0f, 1.0f);
+        float g = FClamp(2.0f - FAbs(h * 6.0f - 2.0f), 0.0f, 1.0f);
+        float b = FClamp(2.0f - FAbs(h * 6.0f - 4.0f), 0.0f, 1.0f);
+        return vec3(1.0f - s + r * s, 1.0f - s + g * s, 1.0f - s + b * s) * 0.95f;
+    }
+
     [ShaderStage(Stage.Fragment)]
     public vec4 Fragment(PbrFsIn i)
     {
@@ -180,8 +196,39 @@ public class ShipPbr
         float fog = 1.0f - Exp2(-dist * 0.0035f);
         col = FMix(col, vec3(0.45f, 0.62f, 0.78f), FClamp(fog, 0.0f, 0.6f));
 
+        // munition variants: instance code = kind*20 + style (+ hit flash fraction). Style 0 is the stock model.
+        float code = Floor(i.Inst.X + 0.001f);
+        float flash = i.Inst.X - code;
+        float kind = Floor(code / 20.0f);
+        float style = code - kind * 20.0f;
+        float on = Step(0.5f, style);
+        float tier = style / 19.0f;
+        float ts = G.Misc.X;
+        vec3 tint = TierTint(kind, style);
+        float pat = style - 5.0f * Floor(style / 5.0f);
+        // 1) paint coat: pull the albedo toward the tier colour (stronger with tier)
+        float lum = col.X * 0.3f + col.Y * 0.59f + col.Z * 0.11f;
+        col = FMix(col, tint * tint * (0.12f + lum * 0.85f), on * (0.8f + 0.2f * tier));
+        // 2) fresnel rim light
+        float rim = Pow(1.0f - nvd, 3.0f);
+        col = col + tint * tint * rim * (1.6f + 4.5f * tier) * on;
+        // 3) energy veins scrolling along the body (pattern 1)
+        float vein = SmoothStep(0.55f, 0.95f, Sin(i.Uv.Y * 60.0f + Sin(i.Uv.X * 25.0f) * 2.0f - ts * 5.0f) * 0.5f + 0.5f);
+        col = col + tint * vein * FClamp(1.0f - FAbs(pat - 1.0f), 0.0f, 1.0f) * 4.0f * on;
+        // 4) scanlines / hologram stripes (pattern 2)
+        float scan = Step(0.55f, Fract(i.Uv.X * 40.0f + i.Uv.Y * 12.0f - ts * 1.5f));
+        col = col + tint * scan * FClamp(1.0f - FAbs(pat - 2.0f), 0.0f, 1.0f) * 2.4f * on;
+        // 5) pulsing plasma core (pattern 3)
+        float plasma = 0.5f + 0.5f * Sin(ts * 7.0f + i.Uv.X * 14.0f + i.Uv.Y * 9.0f);
+        col = col + tint * plasma * plasma * FClamp(1.0f - FAbs(pat - 3.0f), 0.0f, 1.0f) * 3.2f * on;
+        // 6) hot shimmer / spark noise (pattern 4 and every tier above 14)
+        float spark = Step(0.93f, Hash21(Floor(i.Uv * 140.0f) + Floor(ts * 9.0f)));
+        col = col + vec3(1.0f, 0.95f, 0.8f) * spark * FClamp(1.0f - FAbs(pat - 4.0f) + Step(14.5f, style), 0.0f, 1.0f) * 1.8f * on;
+        // 7) tier halo: a faint extra glow on the top tiers
+        col = col + tint * Step(14.5f, style) * (0.5f + 0.4f * Sin(ts * 3.0f)) * on;
+
         // hit flash
-        col = col + vec3(1.2f, 0.55f, 0.25f) * i.Inst.X;
+        col = col + vec3(1.2f, 0.55f, 0.25f) * flash;
 
         vec3 tm = Aces(col);
         return vec4(Pow(tm.X, 0.4545f), Pow(tm.Y, 0.4545f), Pow(tm.Z, 0.4545f), 1.0f);
