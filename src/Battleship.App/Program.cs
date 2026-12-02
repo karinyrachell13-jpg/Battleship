@@ -161,7 +161,7 @@ while (!window.ShouldClose)
         window.PointerEvents.Clear(); window.KeyPressed.Clear(); window.Down.Clear();
     }
     bool paused = menu.Open;
-    { int gain = world.TakeMoney(); if (gain != 0) Profile.Money += gain; }
+    Profile.Bank(world);
     if (demo) player.Hp = player.MaxHp;   // demo only: keep the flagship alive to exercise other systems
     if (demo)   // scripted input: hold the stick to the north-east and fire everything on a loop
     {
@@ -352,8 +352,7 @@ while (!window.ShouldClose)
         if (seenFx.Count > 600) seenFx.IntersectWith(world.Effects);
         foreach (var f in hud.Fired) if (f == AbilityKind.Aircraft) audio.Play("launch");
         if (over && !resultPlayed) { resultPlayed = true; audio.Play(world.Victory ? "win" : "lose"); if (world.Score > Quality.Best) { Quality.Best = world.Score; Quality.Save(menu); }
-            if (world.Victory) { Profile.Unlocked = Math.Max(Profile.Unlocked, Math.Min(Profile.Levels, world.Level + 1)); Profile.BestScore[world.Level] = Math.Max(Profile.BestScore[world.Level], world.Score); }
-            Profile.Save(); }
+            Profile.CompleteLevel(world); }
         if (world.PickupCount != lastPickups) { lastPickups = world.PickupCount; audio.Play("confirm"); }
         if (world.Wave != lastWave) { lastWave = world.Wave; if (world.Wave > 1) audio.Play("win", 0.5f); }
         audio.Loop("ocean", 0.5f);

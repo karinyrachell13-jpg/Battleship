@@ -15,6 +15,14 @@ public static class Profile
 
     static string Path_ => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Battleship", "profile.cfg");
 
+    /// <summary>Banks money earned in a world (call every frame) and, once the level is over, applies unlock + best score and saves.</summary>
+    public static void Bank(World w) { int g = w.TakeMoney(); if (g != 0) Money += g; }
+    public static void CompleteLevel(World w)
+    {
+        if (w.Victory) { Unlocked = Math.Max(Unlocked, Math.Min(Levels, w.Level + 1)); BestScore[w.Level] = Math.Max(BestScore[w.Level], w.Score); }
+        Save();
+    }
+
     public static WeaponDef Weapon(WeaponKind k) => Armory.Get(k, Equipped[(int)k]);
 
     public static bool Buy(WeaponDef d)
