@@ -1,0 +1,28 @@
+using System.Numerics;
+
+namespace Battleship.Render;
+
+/// <summary>Tilted top-down chase camera. World: Y up, sea plane is XZ.</summary>
+public sealed class Camera
+{
+    public Vector3 Target;
+    public float Distance = 38f;
+    public float PitchDeg = 62f;   // 90 = straight down
+    public float YawDeg = 0f;
+    public float FovDeg = 40f;
+
+    public SceneGlobals Build(float time, float aspect)
+    {
+        float p = PitchDeg * MathF.PI / 180f, y = YawDeg * MathF.PI / 180f;
+        var back = new Vector3(MathF.Sin(y) * MathF.Cos(p), MathF.Sin(p), MathF.Cos(y) * MathF.Cos(p));
+        var pos = Target + back * Distance;
+        var fwd = Vector3.Normalize(Target - pos);
+        var right = Vector3.Normalize(Vector3.Cross(fwd, Vector3.UnitY));
+        var up = Vector3.Cross(right, fwd);
+        return new SceneGlobals
+        {
+            CamPos = new Vector4(pos, 0), CamRight = new Vector4(right, 0), CamUp = new Vector4(up, 0), CamFwd = new Vector4(fwd, 0),
+            Proj = new Vector4(MathF.Tan(FovDeg * MathF.PI / 360f), aspect, 0.5f, 400f), Misc = new Vector4(time, 0, 0, 0)
+        };
+    }
+}

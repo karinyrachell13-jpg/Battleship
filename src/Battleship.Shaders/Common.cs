@@ -1,0 +1,41 @@
+using YotsubaShader.SpirvSyntax.Types;
+
+namespace Battleship.Shaders;
+
+/// <summary>Per-frame scene constants. Camera basis + projection are passed as vectors (no matrices needed).</summary>
+public struct SceneGlobals
+{
+    public vec4 CamPos;
+    public vec4 CamRight;
+    public vec4 CamUp;
+    public vec4 CamFwd;
+    /// <summary>x = tan(fov/2), y = aspect, z = near, w = far</summary>
+    public vec4 Proj;
+    /// <summary>x = time, y = width px, z = height px</summary>
+    public vec4 Misc;
+    /// <summary>Ultimate state: x = progress 0..1, y = intensity, z = seed, w = seconds since start</summary>
+    public vec4 Ult0;
+    /// <summary>Ultimate focus: xy = point in screen uv (0..1), zw = screen-space direction (unit)</summary>
+    public vec4 Ult1;
+    /// <summary>Ultimate accent colour rgb, w = ability kind</summary>
+    public vec4 Ult2;
+    /// <summary>Drop shadows on the water: A = (x, z, sin heading, cos heading), B = (half length, half beam, strength, 0)</summary>
+    public vec4 ShA0;
+    public vec4 ShB0;
+    public vec4 ShA1;
+    public vec4 ShB1;
+    public vec4 ShA2;
+    public vec4 ShB2;
+    public vec4 ShA3;
+    public vec4 ShB3;
+    public vec4 ShA4;
+    public vec4 ShB4;
+    public vec4 ShA5;
+    public vec4 ShB5;
+    public vec4 ShA6;
+    public vec4 ShB6;
+    public vec4 ShA7;
+    public vec4 ShB7;
+    /// <summary>Post chain: x = bloom strength, y = render scale (scene size / display size)</summary>
+    public vec4 Post;
+}

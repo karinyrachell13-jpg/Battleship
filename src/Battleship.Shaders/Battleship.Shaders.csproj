@@ -1,0 +1,21 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="YotsubaShader.Language" Version="1.0.2" />
+    <PackageReference Include="YotsubaShader.SpirvSyntax" Version="1.0.2" />
+  </ItemGroup>
+
+  <Target Name="CompileShaders" BeforeTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="yotsuba add &quot;$(MSBuildProjectFullPath)&quot; --target spirv" />
+    <ItemGroup>
+      <Compile Remove="YotsubaShader.g.cs" />
+      <Compile Include="YotsubaShader.g.cs" />
+    </ItemGroup>
+  </Target>
+</Project>

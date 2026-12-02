@@ -1,0 +1,174 @@
+using YotsubaShader.Language;
+using YotsubaShader.SpirvSyntax;
+using YotsubaShader.SpirvSyntax.Types;
+using YotsubaShader.SpirvSyntax.Resources;
+using static YotsubaShader.SpirvSyntax.Methods.Math;
+using static YotsubaShader.SpirvSyntax.Methods.Intrinsic;
+using static YotsubaShader.SpirvSyntax.Methods.Constructors;
+
+namespace Battleship.Shaders;
+
+public struct OceanVsOut
+{
+    [BuiltIn_Position]
+    public vec4 Position;
+}
+
+/// <summary>Stylised ocean: the camera ray is intersected with the y=0 plane and shaded analytically (waves, fresnel, sun glint, foam, toon bands).</summary>
+public class Ocean
+{
+    [Uniform] [DescriptorSet(0)] [Binding(0)]
+    public SceneGlobals G;
+
+    [ShaderStage(Stage.Vertex)]
+    public OceanVsOut Vertex([BuiltIn_VertexIndex] int id)
+    {
+        vec4 position;
+        position.X = ((id << 1) & 2) * 2.0f - 1.0f;
+        position.Y = (id & 2) * 2.0f - 1.0f;
+        position.Z = 0.0f;
+        position.W = 1.0f;
+        OceanVsOut output;
+        output.Position = position;
+        return output;
+    }
+
+    float Hash(vec2 q)
+    {
+        return Fract(Sin(OpDot(q, vec2(127.1f, 311.7f))) * 43758.5453f);
+    }
+
+    float Noise(vec2 q)
+    {
+        vec2 i = vec2(Floor(q.X), Floor(q.Y));
+        vec2 f = q - i;
+        f = f * f * (vec2(3.0f) - f * 2.0f);
+        float a = Hash(i);
+        float b = Hash(i + vec2(1.0f, 0.0f));
+        float c = Hash(i + vec2(0.0f, 1.0f));
+        float d = Hash(i + vec2(1.0f, 1.0f));
+        return FMix(FMix(a, b, f.X), FMix(c, d, f.X), f.Y);
+    }
+
+    // Rotated value-noise octaves: no regular lattice, advected in a common wind direction
+    float Octave(vec2 p, float ang, float freq, float speed, float t)
+    {
+        float c = Cos(ang);
+        float s = Sin(ang);
+        vec2 q = vec2(p.X * c - p.Y * s, p.X * s + p.Y * c) * freq + vec2(t * speed, t * speed * 0.6f);
+        return Noise(q) - 0.5f;
+    }
+
+    float Height(vec2 p, float t, float lod)
+    {
+        float h = 0.0f;
+        h += Sin(OpDot(p, vec2(0.8f, 0.6f)) * 0.22f + t * 0.7f) * 0.55f;
+        h += Octave(p, 0.3f, 0.16f, 0.35f, t) * 0.7f;
+        h += Octave(p, 1.1f, 0.34f, 0.55f, t) * 0.45f;
+        h += Octave(p, 2.0f, 0.71f, 0.8f, t) * 0.42f * lod;
+        h += Octave(p, 2.9f, 1.45f, 1.2f, t) * 0.2f * lod;
+        h += Octave(p, 0.7f, 2.9f, 1.7f, t) * 0.09f * lod * lod;
+        return h;
+    }
+
+    vec3 Aces(vec3 x)
+    {
+        return FClamp((x * (x * 2.51f + vec3(0.03f))) / (x * (x * 2.43f + vec3(0.59f)) + vec3(0.14f)), 0.0f, 1.0f);
+    }
+
+    vec3 Sky(vec3 d, vec3 sunDir)
+    {
+        float y = FClamp(d.Y, 0.0f, 1.0f);
+        vec3 horizon = vec3(0.62f, 0.76f, 0.88f);
+        vec3 zenith = vec3(0.10f, 0.26f, 0.55f);
+        vec3 col = FMix(horizon, zenith, Pow(y, 0.55f));
+        float s = FClamp(OpDot(d, sunDir), 0.0f, 1.0f);
+        col += vec3(1.0f, 0.85f, 0.6f) * (Pow(s, 900.0f) * 6.0f);
+        return col;
+    }
+
+    public float ShadowAt(vec2 q, vec4 a, vec4 b)
+    {
+        vec2 d = q - vec2(a.X, a.Y);
+        float along = d.X * a.Z + d.Y * a.W;
+        float side = d.X * a.W - d.Y * a.Z;
+        float hl = FMax(b.X, 0.001f);
+        float hb = FMax(b.Y, 0.001f);
+        float e = (along * along) / (hl * hl) + (side * side) / (hb * hb);
+        return b.Z * (1.0f - SmoothStep(0.25f, 1.0f, e));
+    }
+
+    [ShaderStage(Stage.Fragment)]
+    public vec4 Fragment([BuiltIn_FragCoord] vec4 fragCoord)
+    {
+        float t = G.Misc.X;
+        float nx = fragCoord.X / G.Misc.Y * 2.0f - 1.0f;
+        float ny = fragCoord.Y / G.Misc.Z * 2.0f - 1.0f;
+        vec3 right = vec3(G.CamRight.X, G.CamRight.Y, G.CamRight.Z);
+        vec3 up = vec3(G.CamUp.X, G.CamUp.Y, G.CamUp.Z);
+        vec3 fwd = vec3(G.CamFwd.X, G.CamFwd.Y, G.CamFwd.Z);
+        vec3 cam = vec3(G.CamPos.X, G.CamPos.Y, G.CamPos.Z);
+        vec3 dir = Normalize(fwd + right * (nx * G.Proj.X * G.Proj.Y) + up * (-ny * G.Proj.X));
+        vec3 sunDir = Normalize(vec3(-0.45f, 0.75f, -0.5f));
+
+        float dist = -cam.Y / FMin(dir.Y, -0.02f);
+        vec3 hit = cam + dir * dist;
+        vec2 p = vec2(hit.X, hit.Z);
+        float lod = 1.0f - SmoothStep(25.0f, 160.0f, dist);
+
+        float e = 0.06f + dist * 0.004f;
+        float h0 = Height(p, t, lod);
+        float hx = Height(p + vec2(e, 0.0f), t, lod);
+        float hz = Height(p + vec2(0.0f, e), t, lod);
+        vec3 n = Normalize(vec3((h0 - hx) / e, 1.0f, (h0 - hz) / e));
+        n = Normalize(FMix(n, vec3(0.0f, 1.0f, 0.0f), 1.0f - lod * 0.6f));
+
+        vec3 v = Normalize(cam - hit);
+        float ndv = FClamp(OpDot(n, v), 0.0f, 1.0f);
+        float fres = 0.02f + 0.98f * Pow(1.0f - ndv, 5.0f);
+
+        // refracted body colour: deep teal, lighter and greener toward thin crests (subsurface scatter)
+        vec3 deep = vec3(0.003f, 0.06f, 0.10f);
+        vec3 shallow = vec3(0.02f, 0.28f, 0.32f);
+        float crest = FClamp(h0 * 0.5f + 0.5f, 0.0f, 1.0f);
+        float sss = Pow(FClamp(OpDot(dir, sunDir) * 0.5f + 0.5f, 0.0f, 1.0f), 3.0f) * crest;
+        vec3 body = FMix(deep, shallow, crest * 0.7f) + vec3(0.03f, 0.22f, 0.16f) * sss * 0.5f;
+        float diff = FClamp(OpDot(n, sunDir), 0.0f, 1.0f);
+        body *= 0.55f + diff * 0.9f;
+
+        // mirror of the sky; sharper where the surface is calm
+        vec3 rd = Reflect(-v, n);
+        rd.Y = FMax(rd.Y, 0.02f);
+        vec3 skyRefl = Sky(rd, sunDir);
+        vec3 col = FMix(body, skyRefl, fres * 0.6f);
+
+        // sun glitter (GGX-like lobe)
+        vec3 hv = Normalize(sunDir + v);
+        float ndh = FClamp(OpDot(n, hv), 0.0f, 1.0f);
+        float a2 = 0.012f;
+        float dd = ndh * ndh * (a2 - 1.0f) + 1.0f;
+        float ggx = a2 / (3.14159f * dd * dd);
+        col += vec3(1.0f, 0.9f, 0.7f) * ggx * 0.035f * FClamp(OpDot(n, sunDir), 0.0f, 1.0f);
+
+        float shadow = FClamp(ShadowAt(p, G.ShA0, G.ShB0) + ShadowAt(p, G.ShA1, G.ShB1) + ShadowAt(p, G.ShA2, G.ShB2) + ShadowAt(p, G.ShA3, G.ShB3) + ShadowAt(p, G.ShA4, G.ShB4) + ShadowAt(p, G.ShA5, G.ShB5) + ShadowAt(p, G.ShA6, G.ShB6) + ShadowAt(p, G.ShA7, G.ShB7), 0.0f, 1.0f);
+        col *= 1.0f - 0.55f * shadow;
+
+        // foam: only on the sharpest crests, streaked along the wind, with a thin lacy fringe
+        float fn = Noise(vec2(p.X * 1.6f + t * 0.5f, p.Y * 5.0f)) * 0.6f + Noise(p * 6.0f - vec2(t * 0.4f, 0.0f)) * 0.4f;
+        float foam = SmoothStep(1.12f, 1.4f, crest + (fn - 0.5f) * 0.45f) * lod;
+        col = FMix(col, vec3(0.80f, 0.88f, 0.90f) * (0.55f + diff * 0.5f), foam * 0.6f);
+
+        // aerial perspective into a hazy horizon
+        vec3 horizon = vec3(0.62f, 0.76f, 0.88f);
+        float fog = 1.0f - Exp2(-dist * 0.0014f);
+        col = FMix(col, horizon * 0.9f, fog);
+
+        float skyMask = SmoothStep(-0.06f, -0.01f, dir.Y);
+        col = FMix(col, Sky(Normalize(vec3(dir.X, FMax(dir.Y, 0.0f), dir.Z)), sunDir), skyMask);
+
+        float vig = 1.0f - 0.25f * FClamp(nx * nx * 0.5f + ny * ny * 0.5f, 0.0f, 1.0f);
+        col = Aces(col * vig * 1.1f);
+        col = vec3(Pow(col.X, 0.4545f), Pow(col.Y, 0.4545f), Pow(col.Z, 0.4545f));
+        return vec4(col, 1.0f);
+    }
+}
