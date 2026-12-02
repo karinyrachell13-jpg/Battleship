@@ -50,9 +50,9 @@ public static class GlbLoader
     {
         opt ??= new ModelLoadOptions();
         var modelsDir = Path.GetDirectoryName(glbPath) ?? ".";
-        if (Path.GetFileName(modelsDir) == "mobile") modelsDir = Path.GetDirectoryName(modelsDir) ?? ".";
+        if (Path.GetFileName(modelsDir) is "mobile" or "high") modelsDir = Path.GetDirectoryName(modelsDir) ?? ".";
         var dir = Path.Combine(Path.GetDirectoryName(modelsDir) ?? ".", "cache");
-        var tag = Path.GetFileName(Path.GetDirectoryName(glbPath)) == "mobile" ? ".mobile" : "";
+        var sub = Path.GetFileName(Path.GetDirectoryName(glbPath)); var tag = sub is "mobile" or "high" ? "." + sub : "";
         var cache = Path.Combine(dir, Path.GetFileNameWithoutExtension(glbPath) + tag + $".{opt.TargetLength:0.##}.{opt.ExtraYaw:0.###}.t{opt.MaxAlbedo}.bsm");
         if (File.Exists(cache) && File.GetLastWriteTimeUtc(cache) > File.GetLastWriteTimeUtc(glbPath))
         {

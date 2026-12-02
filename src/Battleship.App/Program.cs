@@ -32,14 +32,18 @@ Quality.Load(new Menu());
 static string? ModelPath(string name)
 {
     if (Quality.Level != QualityLevel.High && FindAsset($"models/mobile/{name}.glb") is { } m) return m;
+    if (Environment.GetEnvironmentVariable("BATTLESHIP_FULLHD") == null && FindAsset($"models/high/{name}.glb") is { } h) return h;   // High tier: ~12% of the triangles, full textures (the 150 MB originals run at ~30 fps)
     return FindAsset($"models/{name}.glb");
 }
 static ModelLoadOptions Opts(ModelLoadOptions o) => Quality.Level == QualityLevel.Low ? o with { MaxAlbedo = 1024, MaxDataMap = 512 } : Quality.Level == QualityLevel.Medium ? o with { MaxAlbedo = 2048, MaxDataMap = 1024 } : o;
 // Tripo models (GLB). Ships without a model fall back to the procedural placeholder.
 static string? FindAsset(string rel)
 {
-    for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
-    { var p = Path.Combine(d.FullName, "assets", rel); if (File.Exists(p)) return p; }
+    var env = Environment.GetEnvironmentVariable("BATTLESHIP_ASSETS");
+    if (!string.IsNullOrEmpty(env)) { var e = Path.Combine(env, rel); if (File.Exists(e)) return e; }
+    foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
+        for (var d = new DirectoryInfo(start); d != null; d = d.Parent)
+        { var p = Path.Combine(d.FullName, "assets", rel); if (File.Exists(p)) return p; }
     return null;
 }
 GpuModel? jetModel = null;
