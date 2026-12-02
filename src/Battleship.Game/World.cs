@@ -27,6 +27,8 @@ public sealed class World
     public Vector2 PlaneStick; public bool PlaneGun;
     public bool Victory, Defeat;
     public const int MaxWaves = 3;
+    /// <summary>Enemy missiles home and cannot be dodged, so they hit softer than the player's (balance sim: they were ~60% of all damage taken).</summary>
+    public const float EnemyMissileDamage = 12f;
     public int Wave = 1, Score, Kills, PickupCount;
     public float WaveTimer, BannerTime; public bool WaveClearing; public string Banner = "";
     public readonly List<Crate> Crates = new();
@@ -47,7 +49,7 @@ public sealed class World
         w.EnemyFlagship = ef; w.Ships.Add(ef);
         w.Ships.Add(new Ship { Pos = new(-34, 85), Heading = MathF.PI, Team = Team.Enemy, Bob = 1.7f, Hp = 120, MaxHp = 120, AiSide = -1 });
         w.Ships.Add(new Ship { Pos = new(14, 80), Heading = MathF.PI - 0.15f, Team = Team.Enemy, Bob = 3.1f, Hp = 120, MaxHp = 120 });
-        foreach (var s in w.Ships) if (s != p) { s.Loadout.Scale(1.7f); s.AiFireTimer = 2f + (float)w.Rng.NextDouble() * 3f; }
+        foreach (var s in w.Ships) if (s != p) { s.Loadout.Scale(2.0f); s.AiFireTimer = 2f + (float)w.Rng.NextDouble() * 3f; }
         w.Banner = "OLEADA 1"; w.BannerTime = 3f;
         return w;
     }
@@ -184,7 +186,7 @@ public sealed class World
                 {
                     float a = baseAng + i * 0.14f;
                     var dir = new Vector3(MathF.Sin(a), 0, MathF.Cos(a));
-                    var pr = new Projectile { Kind = ProjKind.Torpedo, Team = s.Team, Owner = s, Pos = new Vector3(s.Pos.X, -0.35f, s.Pos.Y) + dir * (s.Length * 0.4f), Vel = dir * 22f, Life = 8f, Damage = 55f };
+                    var pr = new Projectile { Kind = ProjKind.Torpedo, Team = s.Team, Owner = s, Pos = new Vector3(s.Pos.X, -0.35f, s.Pos.Y) + dir * (s.Length * 0.4f), Vel = dir * 22f, Life = 8f, Damage = s.Team == Team.Enemy ? 40f : 55f };
                     Projectiles.Add(pr); if (i == 0) lead = pr;
                 }
                 break;
@@ -193,7 +195,7 @@ public sealed class World
                 {
                     var side = new Vector3(fwd.Y, 0, -fwd.X) * (i * 0.9f);
                     var dir = Vector3.Normalize(new Vector3(fwd.X, 1.4f, fwd.Y) + side * 0.4f);
-                    var pr = new Projectile { Kind = ProjKind.Missile, Team = s.Team, Owner = s, Target = target, Pos = muzzle + side, Vel = dir * 12f, Life = 6.5f, Damage = 34f };
+                    var pr = new Projectile { Kind = ProjKind.Missile, Team = s.Team, Owner = s, Target = target, Pos = muzzle + side, Vel = dir * 12f, Life = 6.5f, Damage = s.Team == Team.Enemy ? EnemyMissileDamage : 34f };
                     Projectiles.Add(pr); lead ??= pr;
                 }
                 break;
@@ -262,19 +264,19 @@ public sealed class World
     void SpawnWave()
     {
         Wave++;
-        Player.Hp = MathF.Min(Player.MaxHp, Player.Hp + 0.4f * Player.MaxHp); Player.Loadout.ReadyAll();
-        float a = (float)Rng.NextDouble() * MathF.Tau, hard = 1f + 0.3f * (Wave - 1);
+        Player.Hp = MathF.Min(Player.MaxHp, Player.Hp + 0.7f * Player.MaxHp); Player.Loadout.ReadyAll();
+        float a = (float)Rng.NextDouble() * MathF.Tau, hard = 1f + 0.2f * (Wave - 1);
         var dir = new Vector2(MathF.Sin(a), MathF.Cos(a)); var c = Player.Pos + dir * 115f;
         float face = MathF.Atan2(-dir.X, -dir.Y);
         var ef = new Ship { Pos = c, Heading = face, Team = Team.Enemy, Length = 28f, Beam = 6f, Flagship = true, Bob = 0.4f, Hp = 300 * hard, MaxHp = 300 * hard, MaxSpeed = 9f + Wave * 0.6f, Bounty = 500 };
         EnemyFlagship = ef; Ships.Add(ef);
-        int escorts = 1 + Wave; var side = new Vector2(-dir.Y, dir.X);
+        int escorts = Math.Min(1 + Wave, 3); var side = new Vector2(-dir.Y, dir.X);
         for (int i = 0; i < escorts; i++)
         {
             float off = (i - (escorts - 1) * 0.5f) * 26f;
-            Ships.Add(new Ship { Pos = c + side * off - dir * 14f, Heading = face, Team = Team.Enemy, Bob = i * 1.3f, Hp = 120 * (1f + 0.2f * (Wave - 1)), MaxHp = 120 * (1f + 0.2f * (Wave - 1)), AiSide = i % 2 == 0 ? 1 : -1, Bounty = 100 });
+            Ships.Add(new Ship { Pos = c + side * off - dir * 14f, Heading = face, Team = Team.Enemy, Bob = i * 1.3f, Hp = 120 * (1f + 0.1f * (Wave - 1)), MaxHp = 120 * (1f + 0.1f * (Wave - 1)), AiSide = i % 2 == 0 ? 1 : -1, Bounty = 100 });
         }
-        for (int i = Ships.Count - 1; i >= Ships.Count - 1 - escorts; i--) { var s = Ships[i]; s.Loadout.Scale(1.7f / (1f + 0.15f * (Wave - 1))); s.AiFireTimer = 2f + (float)Rng.NextDouble() * 3f; }
+        for (int i = Ships.Count - 1; i >= Ships.Count - 1 - escorts; i--) { var s = Ships[i]; s.Loadout.Scale(2.0f / (1f + 0.08f * (Wave - 1))); s.AiFireTimer = 2f + (float)Rng.NextDouble() * 3f; }
         Banner = $"OLEADA {Wave}"; BannerTime = 3f;
     }
 

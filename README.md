@@ -33,3 +33,9 @@ Notes: the AOT build runs at 60 fps (verified). If the binary is copied around a
 (exit 137), the `com.apple.provenance` attribute is the cause: copy with `cat src > dst`,
 then `codesign -f -s - dst`. AOT warnings remain for SharpGLTF (JSON reflection) and Silk.NET
 native-path resolution; these are the main blockers for the Android/iOS ports.
+
+## Balance simulation
+
+`dotnet run --project tests/Battleship.Sim -c Release -- 100 1` plays the 3-wave campaign headless with a bot
+(args: games, skill 0..1) and prints per-wave deaths, clear time and damage by source. Current tuning:
+skill 1 wins ~43%, skill 0.4 wins ~11% (the bot does not use the aircraft).
