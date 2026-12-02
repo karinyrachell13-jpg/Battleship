@@ -33,6 +33,14 @@ public static class UltimateRegistry
         new AircraftRadarGrid().ToSpirV(), new AircraftLensStreak().ToSpirV(), new AircraftStarBurst().ToSpirV(), new AircraftBlastRing().ToSpirV(),
         new AircraftCutInBand().ToSpirV(), new AircraftGoldGrade().ToSpirV()];
 
+    public static byte[] IcbmBackdropVertex() => Vertex();
+    public static IReadOnlyList<byte[]> IcbmBackdrop() => [new IcbmEarthBackdrop().ToSpirV()];
+    /// <summary>Twelve overlay passes of the intercontinental-missile cinematic (back to front).</summary>
+    public static IReadOnlyList<byte[]> Icbm() => [
+        new IcbmGodRays().ToSpirV(), new IcbmEngineFlare().ToSpirV(), new IcbmPlasma().ToSpirV(), new IcbmSpeedStreaks().ToSpirV(),
+        new IcbmBayAlarm().ToSpirV(), new IcbmShockwave().ToSpirV(), new IcbmChromaFringe().ToSpirV(), new IcbmAftermath().ToSpirV(),
+        new IcbmWhiteout().ToSpirV(), new IcbmReticle().ToSpirV(), new IcbmFilmGrade().ToSpirV(), new IcbmLetterbox().ToSpirV()];
+
     public static Vector3 Accent(AbilityKind k) => k switch
     {
         AbilityKind.Torpedo => new(0.2f, 0.85f, 1.0f),

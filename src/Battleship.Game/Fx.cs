@@ -11,7 +11,7 @@ public static class Fx
     /// <summary>Projectile / aircraft bodies as placeholder meshes (until their Tripo models arrive) and all particle effects.</summary>
     public static void Build(MeshBuilder m, World w, float time, ParticleBatch parts)
     {
-        foreach (var e in w.Effects) { if (e.Kind == FxKind.Explosion) Emitters.Explosion(parts, e); else Emitters.Splash(parts, e); }
+        foreach (var e in w.Effects) { if (e.Kind == FxKind.Explosion) Emitters.Explosion(parts, e); else if (e.Kind == FxKind.Nuke) IcbmFx.Nuke(parts, e); else Emitters.Splash(parts, e); }
         foreach (var p in w.Projectiles)
             switch (p.Kind) { case ProjKind.Missile: Emitters.MissileTrail(parts, p, time); break; case ProjKind.Torpedo: Emitters.TorpedoWake(parts, p, time); break; case ProjKind.Shell: Emitters.Shell(parts, p, time); break; case ProjKind.Bullet: Emitters.Bullet(parts, p); break; case ProjKind.Bomb: Emitters.Bomb(parts, p); break; }
         foreach (var sh in w.Ships)

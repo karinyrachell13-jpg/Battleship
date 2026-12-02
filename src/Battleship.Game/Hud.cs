@@ -19,6 +19,9 @@ public sealed class Hud
     float u = 1f; int W, H;
     Vector2 stickOrigin;
     Vector2[] btnPos = new Vector2[4]; float[] btnR = new float[4];
+    Vector2 icbmPos; float icbmR;
+    /// <summary>The ICBM button was tapped this frame.</summary>
+    public bool IcbmPressed;
     static readonly Vector3[] BtnColor = { new(1f, 0.75f, 0.25f), new(0.25f, 0.85f, 1f), new(1f, 0.42f, 0.28f), new(0.75f, 0.72f, 1f) };
 
     public void Layout(int w, int h)
@@ -29,11 +32,12 @@ public sealed class Hud
         btnPos[(int)AbilityKind.Torpedo] = c + new Vector2(-132, 6) * u;    btnR[1] = 44 * u;
         btnPos[(int)AbilityKind.Missile] = c + new Vector2(-96, -96) * u;   btnR[2] = 44 * u;
         btnPos[(int)AbilityKind.Aircraft] = c + new Vector2(6, -132) * u;   btnR[3] = 44 * u;
+        icbmPos = c + new Vector2(-2, -236) * u; icbmR = 40 * u;
     }
 
     public void Update(IReadOnlyList<Battleship.Platform.PointerEvent> events, Loadout loadout)
     {
-        Fired.Clear(); PilotPresses.Clear(); PinchZoom = 1f; PausePressed = false;
+        Fired.Clear(); PilotPresses.Clear(); PinchZoom = 1f; PausePressed = false; IcbmPressed = false;
         float pinchBefore = CameraSpan();
         foreach (var e in events)
         {
@@ -46,6 +50,7 @@ public sealed class Hud
                     if (Vector2.Distance(p, PausePos) <= 24 * u) { PausePressed = true; break; }
                     int hit = -1;
                     for (int i = 0; i < 4; i++) if (Vector2.Distance(p, btnPos[i]) <= btnR[i] + 10 * u) hit = i;
+                    if (hit < 0 && !PilotMode && Vector2.Distance(p, icbmPos) <= icbmR + 10 * u) { ptr.Role = Role.Button; ptr.Button = 4; IcbmPressed = true; ptrs[e.Id] = ptr; break; }
                     if (hit >= 0) { ptr.Role = Role.Button; ptr.Button = hit; if (PilotMode) PilotPresses.Add(hit); else if (loadout.All[hit].TryFire()) Fired.Add((AbilityKind)hit); }
                     else if (p.X < W * 0.5f && p.Y > H * 0.2f && !StickActive) { ptr.Role = Role.Stick; StickActive = true; stickOrigin = p; Stick = Vector2.Zero; }
                     else ptr.Role = Role.Camera;
@@ -146,6 +151,42 @@ public sealed class Hud
         Add(o, 24 * u + bw, 30 * u, bw, bh, 4, Math.Clamp(playerHp, 0, 1), new(0.25f, 0.85f, 1f), 0.95f, bh);
         Add(o, W - 24 * u - bw, 30 * u, bw + 3 * u, bh + 3 * u, 2, 0, new(0, 0, 0), 0.5f, bh);
         Add(o, W - 24 * u - bw, 30 * u, bw, bh, 4, Math.Clamp(enemyHp, 0, 1), new(1f, 0.3f, 0.32f), 0.95f, bh);
+    }
+
+    /// <summary>Fifth button: the intercontinental missile. Charges with authorisations (5) or missile kills (10); in this build it also fires on demand for testing.</summary>
+    public void BuildIcbm(List<float> o, World w, float time)
+    {
+        if (PilotMode) return;
+        var p = icbmPos; float r = icbmR; bool ready = w.IcbmReady; float ch = w.IcbmCharge;
+        var c = ready ? new Vector3(1f, 0.28f, 0.2f) : new Vector3(0.95f, 0.55f, 0.3f);
+        float beat = 0.5f + 0.5f * MathF.Sin(time * (ready ? 7f : 3f));
+        if (ready) { Add(o, p.X, p.Y, r * (1.4f + 0.08f * beat), r * (1.4f + 0.08f * beat), 0, 0, c, 0.14f + 0.16f * beat); Add(o, p.X, p.Y, r * 1.18f, r * 1.18f, 1, 0, c, 0.5f + 0.4f * beat, 5f * u); }
+        Add(o, p.X, p.Y + 3 * u, r + 2 * u, r + 2 * u, 0, 0, new(0, 0, 0), 0.4f);
+        Add(o, p.X, p.Y, r, r, 0, 0, Vector3.Lerp(new(0.06f, 0.03f, 0.05f), c * 0.4f, 0.4f), 0.9f);
+        Add(o, p.X, p.Y, r, r, 1, 0, c * (ready ? 1f : 0.7f), 0.95f, 4f * u);
+        // warhead silhouette: body, ogive, fins
+        var ic = ready ? new Vector3(1f, 0.95f, 0.9f) : new Vector3(0.7f, 0.65f, 0.6f);
+        Add(o, p.X, p.Y + r * 0.04f, r * 0.13f, r * 0.42f, 2, 0, ic, 0.98f, r * 0.13f);
+        Add(o, p.X, p.Y - r * 0.5f, r * 0.08f, r * 0.12f, 2, 0, new Vector3(1f, 0.3f, 0.2f), 0.98f, r * 0.08f);
+        Add(o, p.X, p.Y + r * 0.42f, r * 0.34f, r * 0.07f, 2, 0, ic, 0.98f, r * 0.03f);
+        Add(o, p.X, p.Y, r * 0.88f, r * 0.88f, 3, 1f - ch, new(0, 0, 0), 0.6f);
+        string t = ready ? "LISTO" : w.Auths >= 0 ? $"{w.Auths}/{World.AuthNeeded}  {w.MissileKills}/{World.KillsNeeded}" : "";
+        BitmapFont.DrawShadow(o, t, p.X, p.Y + r + 13 * u, 1.9f * u, ready ? new(1f, 0.6f, 0.45f) : new(1f, 0.85f, 0.7f), 0.95f);
+        BitmapFont.DrawShadow(o, "ICBM", p.X, p.Y - r - 11 * u, 2f * u, new(1f, 0.9f, 0.8f), 0.9f);
+    }
+
+    /// <summary>Cinematic telemetry readout (phase, altitude, speed) in the letterbox.</summary>
+    public void BuildTelemetry(List<float> o, in IcbmFrame f, float t, float time)
+    {
+        float lb = H * 0.115f * f.Letterbox;
+        if (f.Letterbox < 0.5f) return;
+        float pa = 2.6f * u; var col = new Vector3(1f, 0.82f, 0.6f);
+        BitmapFont.DrawShadow(o, f.Phase, W * 0.5f, H - lb * 0.5f, pa, col, 0.95f);
+        string a = $"ALT {f.AltitudeKm:0} KM", m = f.Mach > 0 ? $"MACH {f.Mach:0.0}" : "MACH 0.0", tt = $"T+{MathF.Max(0f, t - 6.4f):0.0} S";
+        BitmapFont.DrawShadow(o, a, 24 * u + BitmapFont.Width(a, pa) * 0.5f, lb * 0.5f, pa, new(0.5f, 0.9f, 1f), 0.9f);
+        BitmapFont.DrawShadow(o, m, W * 0.5f, lb * 0.5f, pa, new(0.5f, 0.9f, 1f), 0.9f);
+        BitmapFont.DrawShadow(o, tt, W - 24 * u - BitmapFont.Width(tt, pa) * 0.5f, lb * 0.5f, pa, new(0.5f, 0.9f, 1f), 0.9f);
+        BitmapFont.DrawShadow(o, "INMUNE HASTA EL IMPACTO", W * 0.5f, H - lb - 14 * u, 2.2f * u, new(0.6f, 1f, 0.7f), 0.5f + 0.4f * MathF.Sin(time * 5f));
     }
 
     /// <summary>Circular radar at the top-left, north up, centred on the flagship. Off-range ships pin to the rim.</summary>

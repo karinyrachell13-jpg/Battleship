@@ -15,6 +15,8 @@ public sealed class Ship
     public float Hp = 100f, MaxHp = 100f;
     public float Bob;
     public bool Dead;
+    /// <summary>Last blow was a player missile (counts toward the ICBM unlock).</summary>
+    public bool KilledByMissile;
     public float Sink;             // 0..1 once dead
     public float Flash;            // hit flash timer
     public float MaxSpeed = 10f;

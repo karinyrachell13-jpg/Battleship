@@ -12,6 +12,7 @@ public struct SceneGlobals
 {
     public System.Numerics.Vector4 CamPos, CamRight, CamUp, CamFwd, Proj, Misc, Ult0, Ult1, Ult2;
     public System.Numerics.Vector4 ShA0, ShB0, ShA1, ShB1, ShA2, ShB2, ShA3, ShB3, ShA4, ShB4, ShA5, ShB5, ShA6, ShB6, ShA7, ShB7, Post;
+    public System.Numerics.Vector4 Cin0, Cin1, Cin2, Cin3, Cin4, Cin5, Cin6;
 }
 
 /// <summary>Minimal Vulkan renderer (MoltenVK-aware): swapchain + one fullscreen pass driven by a Yotsuba SPIR-V module.</summary>
@@ -128,7 +129,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var sci = new SwapchainCreateInfoKHR
         {
             SType = StructureType.SwapchainCreateInfoKhr, Surface = surface, MinImageCount = count, ImageFormat = format, ImageColorSpace = chosen.ColorSpace,
-            ImageExtent = extent, ImageArrayLayers = 1, ImageUsage = ImageUsageFlags.ColorAttachmentBit, ImageSharingMode = SharingMode.Exclusive,
+            ImageExtent = extent, ImageArrayLayers = 1, ImageUsage = ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit, ImageSharingMode = SharingMode.Exclusive,
             PreTransform = caps.CurrentTransform, CompositeAlpha = CompositeAlphaFlagsKHR.OpaqueBitKhr, PresentMode = PresentModeKHR.FifoKhr, Clipped = true
         };
         Check(kswap!.CreateSwapchain(device, &sci, null, out swapchain), "vkCreateSwapchainKHR");
@@ -303,6 +304,10 @@ public sealed unsafe partial class Renderer : IDisposable
     readonly List<(ShaderModule[] Modules, Pipeline[] Pipes)> ultSets = new();
     /// <summary>Index returned by <see cref="AddUltimate"/> to draw this frame, or -1 for none.</summary>
     public int ActiveUltimate = -1;
+    /// <summary>Set to a file path to dump the next presented frame as raw BGRA (works while the screen is locked).</summary>
+    public string? SnapshotPath; Buffer snapBuf; DeviceMemory snapMem; ulong snapSize; void* snapPtr;
+    /// <summary>Ultimate set drawn first in place of the ocean (planet / space backdrop), or -1.</summary>
+    public int ActiveBackdrop = -1;
     /// <summary>Icon capture: skips the ocean and clears to chroma-key green so a model can be cut out of a screenshot.</summary>
     public bool IconMode;
     ShaderModule? ultVertex;
@@ -364,7 +369,9 @@ public sealed unsafe partial class Renderer : IDisposable
         vk.CmdSetViewport(cmd, 0, 1, &vp); vk.CmdSetScissor(cmd, 0, 1, &sc);
         var set = sets[frame];
         vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Graphics, layout, 0, 1, &set, 0, null);
-        if (!IconMode) vk.CmdDraw(cmd, 3, 1, 0, 0);
+        if (ActiveBackdrop >= 0 && ActiveBackdrop < ultSets.Count)
+            foreach (var up in ultSets[ActiveBackdrop].Pipes) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, up); vk.CmdDraw(cmd, 3, 1, 0, 0); }
+        else if (!IconMode) vk.CmdDraw(cmd, 3, 1, 0, 0);
         if (vcount > 0) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, shipPipeline); vk.CmdDraw(cmd, (uint)vcount, 1, 0, 0); }
         RecordModels(cmd, batches);
         RecordParticles(cmd);
@@ -381,12 +388,31 @@ public sealed unsafe partial class Renderer : IDisposable
         }
         if (ucount > 0) { BindUiAtlas(cmd); vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, uiPipeline); vk.CmdDraw(cmd, (uint)(ucount * 6), 1, 0, 0); }
         vk.CmdEndRenderPass(cmd);
+        bool snap = SnapshotPath != null;
+        if (snap)
+        {
+            if (snapBuf.Handle == 0 || snapSize != (ulong)extent.Width * extent.Height * 4) { snapSize = (ulong)extent.Width * extent.Height * 4; CreateHostBuffer(snapSize, BufferUsageFlags.TransferDstBit, out snapBuf, out snapMem, out var sp); snapPtr = sp; }
+            var rng = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+            var b1 = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.PresentSrcKhr, NewLayout = ImageLayout.TransferSrcOptimal, SrcAccessMask = AccessFlags.ColorAttachmentWriteBit, DstAccessMask = AccessFlags.TransferReadBit, SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, Image = images[idx], SubresourceRange = rng };
+            vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, &b1);
+            var reg = new BufferImageCopy { ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1), ImageExtent = new Extent3D(extent.Width, extent.Height, 1) };
+            vk.CmdCopyImageToBuffer(cmd, images[idx], ImageLayout.TransferSrcOptimal, snapBuf, 1, &reg);
+            var b2 = b1; b2.OldLayout = ImageLayout.TransferSrcOptimal; b2.NewLayout = ImageLayout.PresentSrcKhr; b2.SrcAccessMask = AccessFlags.TransferReadBit; b2.DstAccessMask = 0;
+            vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.BottomOfPipeBit, 0, 0, null, 0, null, 1, &b2);
+        }
         vk.EndCommandBuffer(cmd);
 
         var ia = imgAvail[frame]; var rd = renderDone[frame];
         var stage = PipelineStageFlags.ColorAttachmentOutputBit;
         var si = new SubmitInfo { SType = StructureType.SubmitInfo, WaitSemaphoreCount = 1, PWaitSemaphores = &ia, PWaitDstStageMask = &stage, CommandBufferCount = 1, PCommandBuffers = &cmd, SignalSemaphoreCount = 1, PSignalSemaphores = &rd };
         Check(vk.QueueSubmit(queue, 1, &si, fence), "vkQueueSubmit");
+        if (snap)
+        {
+            vk.WaitForFences(device, 1, &fence, true, ulong.MaxValue);
+            var raw = new byte[snapSize]; Marshal.Copy((IntPtr)snapPtr, raw, 0, raw.Length);
+            File.WriteAllBytes(SnapshotPath!, raw); File.WriteAllText(SnapshotPath + ".txt", $"{extent.Width} {extent.Height} {(format == Format.B8G8R8A8Unorm ? "bgra" : "rgba")}");
+            SnapshotPath = null;
+        }
         var sw = swapchain;
         var pi = new PresentInfoKHR { SType = StructureType.PresentInfoKhr, WaitSemaphoreCount = 1, PWaitSemaphores = &rd, SwapchainCount = 1, PSwapchains = &sw, PImageIndices = &idx };
         var pr = kswap.QueuePresent(queue, &pi);

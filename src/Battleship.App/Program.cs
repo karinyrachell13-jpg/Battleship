@@ -13,7 +13,7 @@ if (Environment.GetEnvironmentVariable("BATTLESHIP_SELFTEST") is { } dumpDir)
 {
     Directory.CreateDirectory(dumpDir);
     int bad = 0;
-    foreach (var (name, set) in new[] { ("torpedo", UltimateRegistry.Torpedo()), ("missile", UltimateRegistry.Missile()), ("aircraft", UltimateRegistry.Aircraft()) })
+    foreach (var (name, set) in new[] { ("torpedo", UltimateRegistry.Torpedo()), ("missile", UltimateRegistry.Missile()), ("aircraft", UltimateRegistry.Aircraft()), ("icbm", UltimateRegistry.Icbm()) })
     {
         int distinct = set.Select(Convert.ToHexString).Distinct().Count();
         Console.WriteLine($"{name}: {set.Count} layers, {distinct} distinct");
@@ -64,12 +64,36 @@ if (ModelPath("missile") is { } missPath)
     missileModel = renderer.UploadModel(GlbLoader.LoadCached(missPath, Opts(new ModelLoadOptions { TargetLength = 4.2f, NarrowEndForward = true, DraftFraction = 0.5f })));
     Fx.MissileHasModel = true;
 }
+// Tiers 16-19 of every munition kind have their own Tripo model (assets/models/<base>_<tier>.glb); other tiers re-use the base model with a shader look.
+var tierModels = new Dictionary<(int, int), GpuModel?>();
+GpuModel? TierModel(int kind, int style)
+{
+    var baseModel = kind == 0 ? torpedoModel : kind == 1 ? missileModel : jetModel;
+    if (style < 16) return baseModel;
+    if (tierModels.TryGetValue((kind, style), out var cached)) return cached ?? baseModel;
+    string name = (kind == 0 ? "torpedo" : kind == 1 ? "missile" : "jet") + "_" + style; GpuModel? m = null;
+    if (ModelPath(name) is { } path)
+    {
+        var o = kind == 0 ? new ModelLoadOptions { TargetLength = 5.5f, NarrowEndForward = false, DraftFraction = 0.5f } : kind == 1 ? new ModelLoadOptions { TargetLength = 4.2f, NarrowEndForward = true, DraftFraction = 0.5f } : new ModelLoadOptions { TargetLength = 9f, NarrowEndForward = true, DraftFraction = 0.5f };
+        if (kind == 0 && style == 19) o = o with { ExtraYaw = MathF.PI };   // Apocalipsis exports tail-first; the headless check (tests/Battleship.ModelCheck) shows its fins at +Z
+        try { m = renderer.UploadModel(GlbLoader.LoadCached(path, Opts(o))); } catch (Exception e) { Console.WriteLine($"{name}: {e.Message}"); }
+    }
+    tierModels[(kind, style)] = m; return m ?? baseModel;
+}
+// warm the models this run will need (equipped tiers + the enemy tier of the selected level) so the first shot does not hitch
+void PreloadTierModels(int level) { for (int k = 0; k < 3; k++) { TierModel(k, Profile.Equipped[k]); TierModel(k, Math.Min(19, level - 1)); } }
 var ultIds = new Dictionary<AbilityKind, int>
 {
     [AbilityKind.Torpedo] = renderer.AddUltimate(UltimateRegistry.Vertex(), UltimateRegistry.Torpedo()),
     [AbilityKind.Missile] = renderer.AddUltimate(UltimateRegistry.Vertex(), UltimateRegistry.Missile()),
     [AbilityKind.Aircraft] = renderer.AddUltimate(UltimateRegistry.Vertex(), UltimateRegistry.Aircraft()),
 };
+int icbmId = renderer.AddUltimate(UltimateRegistry.Vertex(), UltimateRegistry.Icbm()), icbmBackdropId = renderer.AddUltimate(UltimateRegistry.Vertex(), UltimateRegistry.IcbmBackdrop());
+GpuModel? icbmModel = null, satModel = null;
+if (ModelPath("icbm") is { } icbmPath) icbmModel = renderer.UploadModel(GlbLoader.LoadCached(icbmPath, Opts(new ModelLoadOptions { TargetLength = 10f, NarrowEndForward = true, DraftFraction = 0.5f })));
+if (ModelPath("satellite") is { } satPath) satModel = renderer.UploadModel(GlbLoader.LoadCached(satPath, Opts(new ModelLoadOptions { TargetLength = 26f, NarrowEndForward = false, AlignLongAxisToZ = false, DraftFraction = 0.5f })));
+int icbmSfx = 0; float choirG = 0; bool choirOn = false; float icbmAutoAt = float.TryParse(Environment.GetEnvironmentVariable("BATTLESHIP_ICBM"), out var ia) ? ia : -1f; float icbmStartT = float.TryParse(Environment.GetEnvironmentVariable("BATTLESHIP_ICBM_T"), out var ist) ? ist : 0f;
+var snapAt = (Environment.GetEnvironmentVariable("BATTLESHIP_SNAP") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(float.Parse).ToList(); int snapN = 0;
 AbilityKind ultKind = AbilityKind.Cannon; float ultT = -1, ultSeed = 0; Vector3 ultWorld = Vector3.Zero;
 GpuModel? cruiserModel = null;
 if (ModelPath("cruiser") is { } cruiserPath)
@@ -84,7 +108,10 @@ if (ModelPath("carrier") is { } carrierPath)
     carrierModel = renderer.UploadModel(GlbLoader.LoadCached(carrierPath, Opts(new ModelLoadOptions { TargetLength = 28f, NarrowEndForward = true })));
     Console.WriteLine($"carrier.glb loaded: {carrierModel.Source.VertexCount} verts, {carrierModel.Source.Indices.Length / 3} tris");
 }
+var swAudio = System.Diagnostics.Stopwatch.StartNew();
 using var audio = new Audio();
+if (Environment.GetEnvironmentVariable("BATTLESHIP_PERF") != null) Console.WriteLine($"startup: audio synthesis {swAudio.ElapsedMilliseconds} ms");
+if (FindAsset("audio/cinematic_bg.wav") is { } bgMusic) audio.LoadMusic(bgMusic); else audio.SynthChoir();
 var menu = new Menu();
 bool menuStartOpen = Environment.GetEnvironmentVariable("BATTLESHIP_DEMO") == null && Environment.GetEnvironmentVariable("BATTLESHIP_LINEUP") == null && Environment.GetEnvironmentVariable("BATTLESHIP_ICON") == null;
 Quality.Load(menu);
@@ -106,6 +133,7 @@ var instances = new List<float>();
 var batches = new List<ModelBatch>();
 
 var world = World.CreateDefault(1, menu.SelectedLevel);
+PreloadTierModels(menu.SelectedLevel);
 var cam = new Camera();
 var mesh = new MeshBuilder();
 var hud = new Hud();
@@ -156,7 +184,7 @@ while (!window.ShouldClose)
         var act = menu.Update(window.PointerEvents, w, h, window.WheelDelta);
         if (act is MenuAction.Back or MenuAction.Play or MenuAction.Resume or MenuAction.Restart) Quality.Save(menu);
         if (act != MenuAction.None) audio.Play(act is MenuAction.Play or MenuAction.Bought ? "confirm" : act == MenuAction.Denied ? "lose" : "click", act == MenuAction.Denied ? 0.35f : 1f);
-        if (act is MenuAction.Play or MenuAction.Restart) { world = World.CreateDefault(Environment.TickCount, menu.SelectedLevel); resultTime = 0; chase = null; resultPlayed = false; lastWave = 1; lastPickups = 0; seenProj.Clear(); seenFx.Clear(); window.SetTitle("Battleship"); window.PointerEvents.Clear(); window.KeyPressed.Clear(); continue; }
+        if (act is MenuAction.Play or MenuAction.Restart) { world = World.CreateDefault(Environment.TickCount, menu.SelectedLevel); PreloadTierModels(menu.SelectedLevel); resultTime = 0; chase = null; resultPlayed = false; lastWave = 1; lastPickups = 0; seenProj.Clear(); seenFx.Clear(); window.SetTitle("Battleship"); window.PointerEvents.Clear(); window.KeyPressed.Clear(); continue; }
         if (act == MenuAction.Quit) window.ShouldClose = true;
         window.PointerEvents.Clear(); window.KeyPressed.Clear(); window.Down.Clear();
     }
@@ -205,6 +233,7 @@ while (!window.ShouldClose)
     if (!piloting && window.KeyPressed.Contains(SDL.Keycode.L)) hud.Pressed(AbilityKind.Missile, player.Loadout);
     if (!piloting && window.KeyPressed.Contains(SDL.Keycode.U)) hud.Pressed(AbilityKind.Aircraft, player.Loadout);
 
+    if (!paused && !piloting && (hud.IcbmPressed || window.KeyPressed.Contains(SDL.Keycode.I) || (icbmAutoAt >= 0 && t > icbmAutoAt))) { icbmAutoAt = -1f; if (world.LaunchIcbm(!world.IcbmReady)) { world.Icbm!.T = icbmStartT; icbmSfx = 0; ultT = -1; renderer.ActiveUltimate = -1; chase = null; } }
     bool over = world.Victory || world.Defeat;
     if (paused) { }
     else if (!over)
@@ -273,6 +302,14 @@ while (!window.ShouldClose)
         cam.YawDeg += WrapPi((wantYaw - cam.YawDeg) * MathF.PI / 180f) * 180f / MathF.PI * rate;
     }
 
+    IcbmFrame? cin = world.Icbm is { Done: false } run0 ? run0.Frame(run0.T) : null;
+    float aspect = h == 0 ? 1f : (float)w / h;
+    Battleship.Render.SceneGlobals BuildCam()
+    {
+        if (cin is not { } cf) return cam.Build(t, aspect);
+        var sh = new Vector3(MathF.Sin(t * 53f), MathF.Sin(t * 67f + 1f), MathF.Sin(t * 41f + 2f)) * cf.Shake * 0.6f;
+        return Camera.BuildLookAt(cf.CamPos + sh, cf.CamLook + sh * 0.5f, cf.Fov, cf.Roll, t, aspect, cf.Space ? 4000f : 600f);
+    }
     mesh.Data.Clear();
     instances.Clear(); batches.Clear();
     foreach (var s in world.Ships)
@@ -288,39 +325,59 @@ while (!window.ShouldClose)
         }
         else ShipModels.Build(mesh, s, t);
     }
-    var sg0 = cam.Build(t, h == 0 ? 1f : (float)w / h);
+    var sg0 = BuildCam();
     particles.Clear(); particles.CamRight = new Vector3(sg0.CamRight.X, sg0.CamRight.Y, sg0.CamRight.Z); particles.CamUp = new Vector3(sg0.CamUp.X, sg0.CamUp.Y, sg0.CamUp.Z);
     if (jetModel != null && world.Plane is { } jp)
     {
         int first = instances.Count / Renderer.InstanceFloats;
         instances.AddRange([jp.Pos.X, jp.Pos.Y, jp.Pos.Z, jp.Heading, 1f, 40f + jp.Style, 0f, jp.Roll]);   // slot 5 = munition code (kind*20 + style) for the shader variants
-        batches.Add(new ModelBatch(jetModel, first, 1));
+        batches.Add(new ModelBatch(TierModel(2, jp.Style) ?? jetModel, first, 1));
     }
-    if (torpedoModel != null)
+    // projectiles are batched per model (tiers 16-19 each have their own mesh)
+    void AddProjectiles(ProjKind pk, int kind, float spin)
     {
-        int first = instances.Count / Renderer.InstanceFloats, n = 0;
+        var baseM = kind == 0 ? torpedoModel : missileModel; if (baseM == null) return;
+        var seen = new List<GpuModel>();
         foreach (var pr in world.Projectiles)
-            if (pr.Kind == ProjKind.Torpedo && !pr.Dead) { instances.AddRange([pr.Pos.X, pr.Pos.Y, pr.Pos.Z, MathF.Atan2(pr.Dir.X, pr.Dir.Z), 1f, (float)pr.Style, 0f, t * 6f]); n++; }
-        if (n > 0) batches.Add(new ModelBatch(torpedoModel, first, n));
-    }
-    if (missileModel != null)
-    {
-        int first = instances.Count / Renderer.InstanceFloats, n = 0;
-        foreach (var pr in world.Projectiles)
-            if (pr.Kind == ProjKind.Missile && !pr.Dead) { instances.AddRange([pr.Pos.X, pr.Pos.Y, pr.Pos.Z, MathF.Atan2(pr.Dir.X, pr.Dir.Z), 1f, 20f + pr.Style, 0f, t * 8f]); n++; }
-        if (n > 0) batches.Add(new ModelBatch(missileModel, first, n));
-    }
-    if (lineupKind >= 0)   // debug: a 5x4 grid of the 20 shader looks of one munition kind, hovering over the flagship (BATTLESHIP_LINEUP=0 torpedo, 1 missile, 2 jet)
-    {
-        var lm = lineupKind == 0 ? torpedoModel : lineupKind == 1 ? missileModel : jetModel;
-        if (lm != null)
         {
-            int first = instances.Count / Renderer.InstanceFloats;
-            for (int i = 0; i < 20; i++) instances.AddRange([player.Pos.X + (i % 5 - 2) * 9f, 4f, player.Pos.Y + (i / 5 - 1.5f) * 8f, 0.6f, lineupKind == 2 ? 0.8f : 3.2f, lineupKind * 20f + i, 0f, t * 0.8f]);
-            batches.Add(new ModelBatch(lm, first, 20));
+            if (pr.Kind != pk || pr.Dead) continue;
+            var m = TierModel(kind, pr.Style) ?? baseM; if (seen.Contains(m)) continue; seen.Add(m);
+            int first = instances.Count / Renderer.InstanceFloats, n = 0;
+            foreach (var q in world.Projectiles)
+                if (q.Kind == pk && !q.Dead && (TierModel(kind, q.Style) ?? baseM) == m) { instances.AddRange([q.Pos.X, q.Pos.Y, q.Pos.Z, MathF.Atan2(q.Dir.X, q.Dir.Z), 1f, kind * 20f + q.Style, 0f, t * spin]); n++; }
+            if (n > 0) batches.Add(new ModelBatch(m, first, n));
         }
     }
-    Fx.Build(mesh, world, t, particles);
+    AddProjectiles(ProjKind.Torpedo, 0, 6f); AddProjectiles(ProjKind.Missile, 1, 8f);
+    if (lineupKind >= 0)   // debug: a 5x4 grid of the 20 looks of one munition kind, hovering over the flagship (BATTLESHIP_LINEUP=0 torpedo, 1 missile, 2 jet)
+    {
+        for (int i = 0; i < 20; i++)
+        {
+            var lm = TierModel(lineupKind, i);
+            if (lm == null) continue;
+            int first = instances.Count / Renderer.InstanceFloats;
+            instances.AddRange([player.Pos.X + (i % 5 - 2) * 9f, 4f, player.Pos.Y + (i / 5 - 1.5f) * 8f, 0.6f, lineupKind == 2 ? 0.8f : 3.2f, lineupKind * 20f + i, 0f, t * 0.8f]);
+            batches.Add(new ModelBatch(lm, first, 1));
+        }
+    }
+    if (cin is { } cf2)
+    {
+        var run = world.Icbm!;
+        if (cf2.Space) { instances.Clear(); batches.Clear(); mesh.Data.Clear(); }
+        else Fx.Build(mesh, world, t, particles);
+        if (cf2.Space && satModel != null) { int first = instances.Count / Renderer.InstanceFloats; instances.AddRange([cf2.SatPos.X, cf2.SatPos.Y, cf2.SatPos.Z, cf2.SatYaw, 1f, 100f, 0f, 0f]); batches.Add(new ModelBatch(satModel, first, 1)); }
+        if (cf2.MissileVisible)
+        {
+            float myaw = MathF.Atan2(cf2.MissileDir.X, cf2.MissileDir.Z), mpitch = -MathF.Asin(Math.Clamp(cf2.MissileDir.Y, -1f, 1f));
+            if (icbmModel != null) { int first = instances.Count / Renderer.InstanceFloats; instances.AddRange([cf2.MissilePos.X, cf2.MissilePos.Y, cf2.MissilePos.Z, myaw, cf2.MissileScale, 80f + Math.Clamp(cf2.Heat, 0f, 0.98f), mpitch, t * 1.2f]); batches.Add(new ModelBatch(icbmModel, first, 1)); }
+            else { mesh.Transform = Matrix4x4.CreateScale(cf2.MissileScale) * Matrix4x4.CreateWorld(cf2.MissilePos, -cf2.MissileDir, Vector3.UnitY); mesh.Box(Vector3.Zero, new(1.2f, 1.2f, 10f), new(0.8f, 0.8f, 0.82f)); mesh.Box(new(0, 0, 5.5f), new(0.9f, 0.9f, 1.6f), new(1f, 0.3f, 0.2f)); mesh.Transform = Matrix4x4.Identity; }
+        }
+        if (cf2.Space && satModel == null) { mesh.Transform = Matrix4x4.CreateRotationY(cf2.SatYaw); mesh.Box(Vector3.Zero, new(5f, 5f, 24f), new(0.75f, 0.75f, 0.8f)); mesh.Box(Vector3.Zero, new(40f, 0.3f, 8f), new(0.1f, 0.2f, 0.5f)); mesh.Transform = Matrix4x4.Identity; }
+        IcbmFx.Cinematic(particles, run, cf2, t);
+        void Sfx(int bit, float at, string name, float g = 1f, float pitch = 1f) { if ((icbmSfx & bit) == 0 && run.T >= at) { icbmSfx |= bit; audio.Play(name, g, 0f, pitch); } }
+        Sfx(1, 5.0f, "icbm_alarm"); Sfx(2, 6.3f, "icbm_cold"); Sfx(4, IcbmRun.Ignition, "icbm_roar"); Sfx(8, IcbmRun.Boost - 0.2f, "icbm_reentry"); Sfx(16, IcbmRun.ImpactT - 3.55f, "icbm_riser", 0.9f); if ((icbmSfx & 32) == 0 && run.T >= IcbmRun.ImpactT) { icbmSfx |= 32; audio.Play("nuke", 1f, 0f, 1f, true); }
+    }
+    else Fx.Build(mesh, world, t, particles);
     particles.Flatten(particleData, particleCounts);
     renderer.SetParticles(CollectionsMarshal.AsSpan(particleData), particleCounts);
     // audio: react to new projectiles / effects, then keep the beds running
@@ -355,6 +412,16 @@ while (!window.ShouldClose)
             Profile.CompleteLevel(world); }
         if (world.PickupCount != lastPickups) { lastPickups = world.PickupCount; audio.Play("confirm"); }
         if (world.Wave != lastWave) { lastWave = world.Wave; if (world.Wave > 1) audio.Play("win", 0.5f); }
+        {
+            var ir = world.IcbmActive ? world.Icbm : null; float rt = ir?.T ?? -1f;
+            choirG += ((ir != null ? 0.9f : 0f) - choirG) * Math.Min(1f, dt * (ir != null ? 0.7f : 0.9f));
+            if (choirG > 0.01f && !choirOn) { audio.Restart("choir"); choirOn = true; } else if (choirG <= 0.01f) choirOn = false;
+            audio.Loop("choir", choirG);
+            // the world falls dead silent for half a second before the blast, then rings back in after it
+            float duck = 1f; float si = IcbmRun.ImpactT;
+            if (ir != null) { if (rt >= si - 0.55f && rt < si) duck = 0f; else if (rt >= si) duck = 0.2f + 0.8f * Math.Clamp((rt - si) / 6f, 0f, 1f); }
+            audio.Duck = duck; audio.Cinematic = ir != null;
+        }
         audio.Loop("ocean", 0.5f);
         audio.Loop("engine", paused ? 0.1f : Math.Clamp(MathF.Abs(player.Speed) / player.MaxSpeed, 0.1f, 1f) * 0.45f, 0.8f + MathF.Abs(player.Speed) / player.MaxSpeed * 0.4f);
         audio.Loop("jet", piloting && !paused ? 0.55f : 0f, 0.9f + stick.Length() * 0.2f);
@@ -363,13 +430,17 @@ while (!window.ShouldClose)
     ui.Clear();
     if (!(menu.Open && menu.Screen is MenuScreen.Title or MenuScreen.Levels or MenuScreen.Armory))
     {
+        if (cin is { } cf3) hud.BuildTelemetry(ui, cf3, world.Icbm!.T, t);
+        else {
         hud.Build(ui, player.Loadout, player.Hp / player.MaxHp, world.EnemyFlagship is { } ef ? ef.Hp / ef.MaxHp : 0f, t, world.Plane);
         hud.BuildMinimap(ui, world);
         hud.BuildStatus(ui, world, t);
+        hud.BuildIcbm(ui, world, t);
+        }
         if (over) hud.BuildResult(ui, world.Victory, t, world.Score, Quality.Best, world.MoneyEarned, world.Level);
     }
     if (menu.Open) menu.Build(ui, t);
-    var sg = cam.Build(t, h == 0 ? 1f : (float)w / h);
+    var sg = BuildCam();
     if (ultT >= 0)
     {
         float dur = UltimateRegistry.Duration(ultKind);
@@ -390,6 +461,25 @@ while (!window.ShouldClose)
             renderer.ActiveUltimate = ultIds[ultKind];
         }
     }
+    if (cin is { } cf4)
+    {
+        var run = world.Icbm!; ultT = -1;
+        var cp = new Vector3(sg.CamPos.X, sg.CamPos.Y, sg.CamPos.Z); var cr = new Vector3(sg.CamRight.X, sg.CamRight.Y, sg.CamRight.Z); var cu = new Vector3(sg.CamUp.X, sg.CamUp.Y, sg.CamUp.Z); var cfw = new Vector3(sg.CamFwd.X, sg.CamFwd.Y, sg.CamFwd.Z);
+        Vector2 Proj(Vector3 wp) { var rel = wp - cp; float zf = Vector3.Dot(rel, cfw); if (zf < 0.1f) return new(-9f, -9f); return new(0.5f + 0.5f * Vector3.Dot(rel, cr) / (zf * sg.Proj.X * sg.Proj.Y), 0.5f - 0.5f * Vector3.Dot(rel, cu) / (zf * sg.Proj.X)); }
+        var mpos = Proj(cf4.MissilePos); var mnext = Proj(cf4.MissilePos + cf4.MissileDir); var dv = (mnext - mpos) * new Vector2(sg.Proj.Y, 1f);
+        dv = dv.LengthSquared() > 1e-8f ? Vector2.Normalize(dv) : new(0, 1);
+        var ip = cf4.Space ? mpos : Proj(new Vector3(run.Target.X, 2f, run.Target.Y));
+        sg.Ult0 = new Vector4(run.T / IcbmRun.Total, 1f, run.Seed % 97, run.T);
+        sg.Ult1 = new Vector4(mpos.X, mpos.Y, dv.X, dv.Y);
+        sg.Cin0 = new Vector4(cf4.Space ? 1f : 0f, cf4.Thrust, cf4.Plasma, cf4.Flash);
+        sg.Cin1 = new Vector4(IcbmRun.Sun, cf4.BayGlow);
+        sg.Cin2 = new Vector4(cf4.MissilePos, 0f); sg.Cin3 = new Vector4(cf4.MissileDir, 0f);
+        sg.Cin4 = new Vector4(cf4.Letterbox, cf4.Wipe, cf4.Reticle, cf4.Shock);
+        sg.Cin5 = new Vector4(IcbmRun.EarthC, IcbmRun.SpaceR);
+        sg.Cin6 = new Vector4(ip.X, ip.Y, cf4.Speed, 0f);
+        renderer.ActiveUltimate = icbmId; renderer.ActiveBackdrop = cf4.Space ? icbmBackdropId : -1;
+    }
+    else renderer.ActiveBackdrop = -1;
     {
         int si = 0; Array.Clear(renderer.Shadows);
         foreach (var sh in world.Ships)
@@ -407,6 +497,7 @@ while (!window.ShouldClose)
             renderer.Shadows[si * 2 + 1] = new Vector4(3.2f, 3.8f, MathF.Max(0.2f, 0.8f - hgt * 0.012f), 0);
         }
     }
+    if (snapAt.Count > 0 && t >= snapAt[0]) { snapAt.RemoveAt(0); renderer.SnapshotPath = $"/tmp/snap_{snapN++}_T{(world.Icbm?.T ?? 0f):0.0}.raw"; }
     renderer.Draw(sg, CollectionsMarshal.AsSpan(mesh.Data), CollectionsMarshal.AsSpan(ui), CollectionsMarshal.AsSpan(batches), CollectionsMarshal.AsSpan(instances));
 }
 

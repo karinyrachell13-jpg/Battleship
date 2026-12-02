@@ -186,7 +186,7 @@ public static class Emitters
     }
 
     /// <summary>Glow and sparkle over a floating supply crate.</summary>
-    public static Vector3 CrateColor(int kind) => kind switch { 0 => new(0.3f, 1f, 0.5f), 1 => new(0.4f, 0.85f, 1f), 2 => new(0.75f, 0.5f, 1f), 3 => new(1f, 0.65f, 0.25f), _ => new(1f, 0.85f, 0.3f) };
+    public static Vector3 CrateColor(int kind) => kind switch { 0 => new(0.3f, 1f, 0.5f), 1 => new(0.4f, 0.85f, 1f), 2 => new(0.75f, 0.5f, 1f), 3 => new(1f, 0.65f, 0.25f), 5 => new(1f, 0.22f, 0.18f), _ => new(1f, 0.85f, 0.3f) };
 
     public static void CrateGlow(ParticleBatch b, Crate c, float time)
     {

@@ -38,4 +38,18 @@ public struct SceneGlobals
     public vec4 ShB7;
     /// <summary>Post chain: x = bloom strength, y = render scale (scene size / display size)</summary>
     public vec4 Post;
+    /// <summary>Cinematic: x = space mode, y = thrust, z = plasma, w = flash</summary>
+    public vec4 Cin0;
+    /// <summary>xyz = sun dir (towards sun), w = bay glow</summary>
+    public vec4 Cin1;
+    /// <summary>xyz = missile pos, w = phase</summary>
+    public vec4 Cin2;
+    /// <summary>xyz = missile dir, w = spare</summary>
+    public vec4 Cin3;
+    /// <summary>x = letterbox, y = cloud wipe, z = reticle, w = shock progress</summary>
+    public vec4 Cin4;
+    /// <summary>xyz = planet centre, w = radius</summary>
+    public vec4 Cin5;
+    /// <summary>xy = impact uv, z = speed, w = spare</summary>
+    public vec4 Cin6;
 }

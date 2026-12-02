@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Battleship.Game;
 
 public enum ProjKind { Shell, Torpedo, Missile, Bomb, Bullet }
-public enum FxKind { Explosion, Splash }
+public enum FxKind { Explosion, Splash, Nuke }
 
 public sealed class Projectile
 {
@@ -36,6 +36,25 @@ public sealed class World
     public int Wave = 1, Score, Kills, PickupCount;
     public float WaveTimer, BannerTime; public bool WaveClearing; public string Banner = "";
     public readonly List<Crate> Crates = new();
+    // ---- intercontinental missile ----
+    public const int AuthNeeded = 5, KillsNeeded = 10;
+    public const float IcbmRadius = 170f;
+    public int Auths, MissileKills, IcbmLaunches;
+    public IcbmRun? Icbm;
+    public bool IcbmActive => Icbm != null && !Icbm.Done;
+    public bool IcbmReady => Auths >= AuthNeeded || MissileKills >= KillsNeeded;
+    /// <summary>0..1 charge of the launch button (best of the two unlock routes).</summary>
+    public float IcbmCharge => MathF.Min(1f, MathF.Max(Auths / (float)AuthNeeded, MissileKills / (float)KillsNeeded));
+    /// <summary>Starts the strike. <paramref name="force"/> is the test button: no authorisations needed or spent.</summary>
+    public bool LaunchIcbm(bool force)
+    {
+        if (IcbmActive || Player.Dead || Victory || Defeat) return false;
+        if (!force) { if (!IcbmReady) return false; if (Auths >= AuthNeeded) Auths -= AuthNeeded; else MissileKills -= KillsNeeded; }
+        var tg = EnemyFlagship is { Dead: false } ? EnemyFlagship.Pos : Nearest(Player, 400f)?.Pos ?? Player.Pos + new Vector2(0, 90f);
+        Icbm = new IcbmRun { Target = tg }; IcbmLaunches++;
+        Banner = "MISIL INTERCONTINENTAL"; BannerTime = 2f;
+        return true;
+    }
     public float Time;
     public readonly Random Rng;
     const float Step = 1f / 60f; float acc;
@@ -241,6 +260,7 @@ public sealed class World
         Separate();
         if (Plane != null) TickPlane(dt);
         foreach (var p in Projectiles) TickProjectile(p, dt);
+        if (Icbm != null) TickIcbm(dt);
         Projectiles.RemoveAll(p => p.Dead);
         foreach (var e in Effects) e.Age += dt;
         Effects.RemoveAll(e => e.Age >= e.Life);
@@ -266,7 +286,7 @@ public sealed class World
             if (!s.Dead || s.Scored) continue;
             s.Scored = true;
             if (s.Team != Team.Enemy) continue;
-            Score += s.Bounty * Wave; Kills++; Earn((int)(s.Bounty * (1f + 0.1f * (Level - 1))));
+            Score += s.Bounty * Wave; Kills++; if (s.KilledByMissile) MissileKills++; Earn((int)(s.Bounty * (1f + 0.1f * (Level - 1))));
             if (s.Flagship || Rng.NextDouble() < 0.5) Crates.Add(new Crate { Pos = s.Pos, Kind = Rng.Next(3, 5) });
         }
         for (int i = Crates.Count - 1; i >= 0; i--)
@@ -281,6 +301,7 @@ public sealed class World
                     case 1: Player.Shield++; Banner = "ANTIMISILES"; break;
                     case 2: Player.ArmorTime = ArmorSeconds; Banner = "BLINDAJE -30% DANO"; break;
                     case 3: Player.Loadout.ReadyAll(); Banner = "MUNICION LISTA"; break;
+                    case 5: Auths++; Banner = Auths >= AuthNeeded ? "ICBM AUTORIZADO" : $"AUTORIZACION DE MISIL {Auths}/{AuthNeeded}"; break;
                     default: Earn(120 * Level); Banner = $"+{120 * Level} $"; break;
                 }
                 BannerTime = 1.6f; PickupCount++; Score += 25; Crates.RemoveAt(i);
@@ -318,6 +339,7 @@ public sealed class World
     {
         Crates.RemoveAll(c => c.Treasure && Vector2.Distance(c.Pos, Player.Pos) > 400f);
         int n = Level >= 3 ? 4 : 3;
+        for (int k = 0; k < 2; k++) Crates.Add(new Crate { Treasure = true, Kind = 5, Pos = Player.Pos + new Vector2(MathF.Sin(k * 3.1f + Wave), MathF.Cos(k * 3.1f + Wave)) * (45f + 40f * (float)Rng.NextDouble()) });
         for (int k = 0; k < n; k++)
         {
             float ang = (float)Rng.NextDouble() * MathF.Tau, r = 25f + (float)Rng.NextDouble() * 85f;
@@ -433,7 +455,7 @@ public sealed class World
                     if (!s.Dead && Hostile(p.Team, s.Team) && p.Pos.Y < 3.5f && HitTest(s, p.Pos, 0.8f))
                     {
                         if (s.Shield > 0) { s.Shield--; s.ShieldFlash = 0.6f; Effects.Add(new Effect { Kind = FxKind.Explosion, Pos = p.Pos, Life = 1.0f, Size = 3f }); p.Dead = true; return; }
-                        Hit(s, p.Damage); Boom(p.Pos, 6f); p.Dead = true; return;
+                        Hit(s, p.Damage, p.Team == Team.Player); Boom(p.Pos, 6f); p.Dead = true; return;
                     }
                 if (p.Pos.Y <= 0f || p.Age > p.Life) { Effects.Add(new Effect { Kind = FxKind.Splash, Pos = p.Pos with { Y = 0 }, Life = 1.0f, Size = 3f }); p.Dead = true; }
                 break;
@@ -448,11 +470,38 @@ public sealed class World
         Effects.Add(new Effect { Kind = FxKind.Splash, Pos = at with { Y = 0 }, Life = 1.1f, Size = 3.2f });
     }
 
-    void Hit(Ship s, float dmg)
+    /// <summary>Single damage entry. The flagship is immune from the moment the ICBM launches until it lands.</summary>
+    void Hit(Ship s, float dmg, bool byMissile = false)
     {
+        if (s == Player && IcbmActive && !Icbm!.Impacted) return;
         if (s.ArmorTime > 0f) dmg *= ArmorFactor;
         s.Hp -= dmg; s.Flash = 0.18f;
-        if (s.Hp <= 0 && !s.Dead) { s.Hp = 0; s.Dead = true; Boom(new Vector3(s.Pos.X, 1.5f, s.Pos.Y), s.Length * 0.7f); }
+        if (s.Hp <= 0 && !s.Dead) { s.Hp = 0; s.Dead = true; s.KilledByMissile = byMissile; Boom(new Vector3(s.Pos.X, 1.5f, s.Pos.Y), s.Length * 0.7f); }
+    }
+
+    void TickIcbm(float dt)
+    {
+        var ic = Icbm!;
+        ic.T += dt * ic.Speed;
+        if (!ic.Impacted)
+        {
+            if (EnemyFlagship is { Dead: false } ef) ic.Target = ef.Pos;
+            // enemy fire keeps coming, but it all lands on the immune flagship: drop it so nothing is left hanging after the blast
+            if (ic.T >= IcbmRun.ImpactT)
+            {
+                ic.Impacted = true;
+                var at = new Vector3(ic.Target.X, 0f, ic.Target.Y);
+                Effects.Add(new Effect { Kind = FxKind.Nuke, Pos = at, Life = 9f, Size = 1f });
+                foreach (var s in Ships)
+                {
+                    if (s.Dead || s.Team != Team.Enemy) continue;
+                    float d = Vector2.Distance(s.Pos, ic.Target);
+                    if (d < IcbmRadius) Hit(s, s.MaxHp * (2.0f - 1.65f * d / IcbmRadius), false);
+                }
+                Projectiles.RemoveAll(p => p.Team == Team.Enemy);
+            }
+        }
+        if (ic.T >= IcbmRun.Total) { ic.Done = true; Icbm = null; }
     }
 
     void Boom(Vector3 at, float size) => Effects.Add(new Effect { Kind = FxKind.Explosion, Pos = at, Life = 2.4f, Size = size });

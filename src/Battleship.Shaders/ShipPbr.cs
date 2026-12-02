@@ -151,7 +151,8 @@ public class ShipPbr
 
         vec3 camPos = vec3(G.CamPos.X, G.CamPos.Y, G.CamPos.Z);
         vec3 v = Normalize(camPos - i.WorldPos);
-        vec3 l = Normalize(vec3(-0.45f, 0.75f, -0.5f));
+        float sm = G.Cin0.X;
+        vec3 l = Normalize(FMix(vec3(-0.45f, 0.75f, -0.5f), vec3(G.Cin1.X, G.Cin1.Y, G.Cin1.Z), sm));
         vec3 h = Normalize(l + v);
         float nl = FClamp(OpDot(n, l), 0.0f, 1.0f);
         float nh = FClamp(OpDot(n, h), 0.0f, 1.0f);
@@ -171,13 +172,13 @@ public class ShipPbr
         vec3 spec = F * (D * Gv / (4.0f * nvd * nl + 0.001f));
         vec3 kd = (vec3(1.0f, 1.0f, 1.0f) - F) * (1.0f - metal);
 
-        vec3 sunCol = vec3(3.2f, 2.9f, 2.5f);
+        vec3 sunCol = FMix(vec3(3.2f, 2.9f, 2.5f), vec3(5.2f, 4.8f, 4.2f), sm);
         vec3 direct = (kd * albedo / 3.14159265f + spec) * sunCol * nl;
 
         // hemispheric ambient: sky from above, teal sea bounce from below
         float up = n.Y * 0.5f + 0.5f;
-        vec3 sky = vec3(0.42f, 0.58f, 0.82f);
-        vec3 sea = vec3(0.04f, 0.16f, 0.22f);
+        vec3 sky = FMix(vec3(0.42f, 0.58f, 0.82f), vec3(0.015f, 0.02f, 0.04f), sm);
+        vec3 sea = FMix(vec3(0.04f, 0.16f, 0.22f), vec3(0.06f, 0.15f, 0.32f), sm);
         vec3 amb = FMix(sea, sky, up) * albedo * kd * 1.1f;
 
         // analytic environment reflection (sky gradient + sun glint)
@@ -185,6 +186,7 @@ public class ShipPbr
         float ry = FClamp(r.Y, -1.0f, 1.0f);
         vec3 envSky = FMix(vec3(0.55f, 0.72f, 0.9f), vec3(0.18f, 0.34f, 0.7f), FClamp(ry, 0.0f, 1.0f));
         vec3 env = FMix(vec3(0.04f, 0.18f, 0.24f), envSky, SmoothStep(-0.15f, 0.1f, ry));
+        env = FMix(env, FMix(vec3(0.08f, 0.2f, 0.45f), vec3(0.01f, 0.012f, 0.025f), SmoothStep(-0.5f, 0.3f, ry)), sm);
         float fe = Pow(1.0f - nvd, 5.0f);
         vec3 fenv = f0 + (vec3(1.0f, 1.0f, 1.0f) - f0) * fe * (1.0f - rough);
         vec3 refl = env * fenv * (1.0f - rough * 0.65f);
@@ -194,7 +196,7 @@ public class ShipPbr
         // atmospheric haze toward the horizon
         float dist = Length(camPos - i.WorldPos);
         float fog = 1.0f - Exp2(-dist * 0.0035f);
-        col = FMix(col, vec3(0.45f, 0.62f, 0.78f), FClamp(fog, 0.0f, 0.6f));
+        col = FMix(col, vec3(0.45f, 0.62f, 0.78f), FClamp(fog, 0.0f, 0.6f) * (1.0f - sm));
 
         // munition variants: instance code = kind*20 + style (+ hit flash fraction). Style 0 is the stock model.
         float code = Floor(i.Inst.X + 0.001f);
@@ -202,28 +204,30 @@ public class ShipPbr
         float kind = Floor(code / 20.0f);
         float style = code - kind * 20.0f;
         float on = Step(0.5f, style);
+        float uniq = Step(15.5f, style);          // tiers 16-19 have their own Tripo model: keep its texture, add only rim glow + halo
+        float paint = on * (1.0f - uniq);
         float tier = style / 19.0f;
         float ts = G.Misc.X;
         vec3 tint = TierTint(kind, style);
         float pat = style - 5.0f * Floor(style / 5.0f);
         // 1) paint coat: pull the albedo toward the tier colour (stronger with tier)
         float lum = col.X * 0.3f + col.Y * 0.59f + col.Z * 0.11f;
-        col = FMix(col, tint * tint * (0.12f + lum * 0.85f), on * (0.8f + 0.2f * tier));
+        col = FMix(col, tint * tint * (0.12f + lum * 0.85f), paint * (0.8f + 0.2f * tier));
         // 2) fresnel rim light
         float rim = Pow(1.0f - nvd, 3.0f);
-        col = col + tint * tint * rim * (1.6f + 4.5f * tier) * on;
+        col = col + tint * tint * rim * (1.6f + 4.5f * tier) * on * (1.0f - 0.45f * uniq);
         // 3) energy veins scrolling along the body (pattern 1)
         float vein = SmoothStep(0.55f, 0.95f, Sin(i.Uv.Y * 60.0f + Sin(i.Uv.X * 25.0f) * 2.0f - ts * 5.0f) * 0.5f + 0.5f);
-        col = col + tint * vein * FClamp(1.0f - FAbs(pat - 1.0f), 0.0f, 1.0f) * 4.0f * on;
+        col = col + tint * vein * FClamp(1.0f - FAbs(pat - 1.0f), 0.0f, 1.0f) * 4.0f * paint;
         // 4) scanlines / hologram stripes (pattern 2)
         float scan = Step(0.55f, Fract(i.Uv.X * 40.0f + i.Uv.Y * 12.0f - ts * 1.5f));
-        col = col + tint * scan * FClamp(1.0f - FAbs(pat - 2.0f), 0.0f, 1.0f) * 2.4f * on;
+        col = col + tint * scan * FClamp(1.0f - FAbs(pat - 2.0f), 0.0f, 1.0f) * 2.4f * paint;
         // 5) pulsing plasma core (pattern 3)
         float plasma = 0.5f + 0.5f * Sin(ts * 7.0f + i.Uv.X * 14.0f + i.Uv.Y * 9.0f);
-        col = col + tint * plasma * plasma * FClamp(1.0f - FAbs(pat - 3.0f), 0.0f, 1.0f) * 3.2f * on;
+        col = col + tint * plasma * plasma * FClamp(1.0f - FAbs(pat - 3.0f), 0.0f, 1.0f) * 3.2f * paint;
         // 6) hot shimmer / spark noise (pattern 4 and every tier above 14)
         float spark = Step(0.93f, Hash21(Floor(i.Uv * 140.0f) + Floor(ts * 9.0f)));
-        col = col + vec3(1.0f, 0.95f, 0.8f) * spark * FClamp(1.0f - FAbs(pat - 4.0f) + Step(14.5f, style), 0.0f, 1.0f) * 1.8f * on;
+        col = col + vec3(1.0f, 0.95f, 0.8f) * spark * FClamp(1.0f - FAbs(pat - 4.0f) + Step(14.5f, style), 0.0f, 1.0f) * 1.8f * paint;
         // 7) tier halo: a faint extra glow on the top tiers
         col = col + tint * Step(14.5f, style) * (0.5f + 0.4f * Sin(ts * 3.0f)) * on;
 

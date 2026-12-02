@@ -60,7 +60,7 @@ Check(act == MenuAction.Play && menu.SelectedLevel == 1 && !menu.Open, "level 1 
 var w = World.CreateDefault(7, menu.SelectedLevel);
 Check(w.Player.Torp!.Index == 1 && w.Player.Miss!.Index == 3, "world uses the equipped munitions");
 Check(w.MaxWaves == 2, "level 1 has 2 waves");
-Check(w.Crates.Count(c => c.Treasure) == 3, "3 treasures scattered on wave 1");
+Check(w.Crates.Count(c => c.Treasure && c.Kind != 5) == 3 && w.Crates.Count(c => c.Kind == 5) == 2, "3 treasures + 2 missile authorisations scattered on wave 1");
 float dt = 1f / 60f; var p = w.Player; int safety = 0;
 while (!w.Victory && !w.Defeat && safety++ < 60 * 60 * 10)
 {
@@ -101,6 +101,22 @@ q.Hp = q.MaxHp; q.ArmorTime = 10f; hp0 = q.Hp;
 w3.Projectiles.Add(new Projectile { Kind = ProjKind.Missile, Team = Team.Enemy, Owner = enemy, Target = q, Pos = new(q.Pos.X, 1f, q.Pos.Y), Vel = new(0, 0, 1), Life = 6f, Damage = 50f });
 w3.Update(dt * 3);
 Check(MathF.Abs((hp0 - q.Hp) - 35f) < 0.5f, $"armour reduces damage by 30% (took {hp0 - q.Hp:0.0} of 50)");
+// intercontinental missile: unlock routes, immunity until impact, blast damage
+var w4 = World.CreateDefault(11, 1); var p4 = w4.Player;
+Check(!w4.IcbmReady && !w4.LaunchIcbm(false), "ICBM locked at the start");
+foreach (var c in w4.Crates.Where(c => c.Kind == 5).ToList()) { p4.Pos = c.Pos; w4.Update(dt); }
+Check(w4.Auths == 2, $"two missile authorisations per wave collected (got {w4.Auths})");
+w4.Auths = 5; Check(w4.IcbmReady, "5 authorisations unlock the ICBM");
+w4.Auths = 0; w4.MissileKills = 10; Check(w4.IcbmReady, "10 missile kills unlock the ICBM");
+w4.MissileKills = 0; Check(w4.LaunchIcbm(true) && w4.IcbmActive, "test button launches without authorisations");
+float php = p4.Hp; var en4 = w4.Ships.First(s => s.Team == Team.Enemy);
+for (int i = 0; i < 60 * 5; i++) { w4.Projectiles.Add(new Projectile { Kind = ProjKind.Missile, Team = Team.Enemy, Owner = en4, Target = p4, Pos = new(p4.Pos.X, 1f, p4.Pos.Y), Vel = new(0, 0, 1), Life = 6f, Damage = 50f }); w4.Update(dt); }
+Check(MathF.Abs(p4.Hp - php) < 0.01f && !w4.Icbm!.Impacted, "flagship is immune while the ICBM is in flight");
+int guard = 0; while (!w4.Icbm!.Impacted && guard++ < 60 * 30) w4.Update(dt);
+Check(w4.Icbm.Impacted && w4.Ships.Where(s => s.Team == Team.Enemy).All(s => s.Dead || Vector2.Distance(s.Pos, w4.Icbm.Target) > World.IcbmRadius), "impact destroys enemy ships inside the blast radius");
+guard = 0; while (w4.IcbmActive && guard++ < 60 * 10) w4.Update(dt);
+Check(!w4.IcbmActive, "cinematic ends and play resumes");
+var w5 = World.CreateDefault(12, 1); w5.Auths = 5; Check(w5.LaunchIcbm(false) && w5.Auths == 0, "a real launch spends the 5 authorisations");
 // persistence round-trip (run with HOME pointing at a scratch dir so the real save is never touched)
 if (Environment.GetEnvironmentVariable("FLOW_SAVE_TEST") == "1")
 {

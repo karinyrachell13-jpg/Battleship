@@ -47,3 +47,10 @@ skill 1 wins ~43%, skill 0.4 wins ~11% (the bot does not use the aircraft).
 - Treasures scattered per wave: repair (flagship + fleet), anti-missile shield (absorbs the next missile), armour (-30% damage for 25 s).
 - Debug env: `BATTLESHIP_LEVEL`, `BATTLESHIP_MONEY`, `BATTLESHIP_TIER=0..19` (preview a tier), `BATTLESHIP_LINEUP=0|1|2` (shows the 20 looks), `BATTLESHIP_MENU=levels|armory`.
 - Progression balance: `dotnet run --project tests/Battleship.Sim -c Release -- 30 1 0`.
+
+## Misil intercontinental (ICBM)
+
+- Se desbloquea con 5 autorizaciones de misil (cajas rojas del mapa) o 10 enemigos destruidos con misiles normales (`World.AuthNeeded`, `World.KillsNeeded`).
+- Boton "ICBM" del HUD o tecla `I`: lanza siempre (modo prueba).
+- Cinematica de ~21 s (`Battleship.Game/Icbm.cs`): orbita, satelite, lanzamiento en frio, ignicion, reentrada, picado y hongo nuclear. Inmune al dano hasta el impacto; el juego sigue corriendo.
+- Pruebas sin pantalla: `BATTLESHIP_ICBM=0.3 BATTLESHIP_SNAP=2.3,9,20 BATTLESHIP_DEMO=1`.
