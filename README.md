@@ -21,3 +21,15 @@ Useful environment variables: `BATTLESHIP_QUALITY=High|Medium|Low`, `BATTLESHIP_
 ## Assets
 Models come from Tripo (full HD, no retopology). They are git-ignored because each is ~150 MB; keep them in `assets/models/*.glb`.
 Mobile tiers (Media/Baja) use reduced copies: run `scripts/make-mobile-models.sh`. Particle sprites are Kenney (CC0), see `assets/fx/KENNEY_LICENSE.txt`.
+
+## NativeAOT (macOS arm64)
+
+```
+dotnet publish src/Battleship.App -c Release -r osx-arm64 -p:PublishAot=true -o out/aot
+cd out/aot && ln -sf libSDL3.0.dylib libSDL3.dylib
+```
+
+Notes: the AOT build runs at 60 fps (verified). If the binary is copied around and gets killed
+(exit 137), the `com.apple.provenance` attribute is the cause: copy with `cat src > dst`,
+then `codesign -f -s - dst`. AOT warnings remain for SharpGLTF (JSON reflection) and Silk.NET
+native-path resolution; these are the main blockers for the Android/iOS ports.
