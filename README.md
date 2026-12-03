@@ -54,3 +54,7 @@ skill 1 wins ~43%, skill 0.4 wins ~11% (the bot does not use the aircraft).
 - Boton "ICBM" del HUD o tecla `I`: lanza siempre (modo prueba).
 - Cinematica de ~21 s (`Battleship.Game/Icbm.cs`): orbita, satelite, lanzamiento en frio, ignicion, reentrada, picado y hongo nuclear. Inmune al dano hasta el impacto; el juego sigue corriendo.
 - Pruebas sin pantalla: `BATTLESHIP_ICBM=0.3 BATTLESHIP_SNAP=2.3,9,20 BATTLESHIP_DEMO=1`.
+
+## Copyright
+
+© 2026 Kariny Rachell. All rights reserved.
