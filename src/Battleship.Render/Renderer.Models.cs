@@ -7,6 +7,8 @@ namespace Battleship.Render;
 /// <summary>A model living on the GPU: vertex/index buffers plus albedo / normal / metal-rough textures bound in descriptor set 1.</summary>
 public sealed class GpuModel
 {
+    /// <summary>Backend-private handle (the web renderer stores its JS-side model id here).</summary>
+    public int Id = -1;
     internal Buffer VBuf, IBuf; internal DeviceMemory VMem, IMem;
     internal Image[] Img = new Image[3]; internal DeviceMemory[] ImgMem = new DeviceMemory[3]; internal ImageView[] Views = new ImageView[3];
     internal DescriptorSet Set; internal uint IndexCount;

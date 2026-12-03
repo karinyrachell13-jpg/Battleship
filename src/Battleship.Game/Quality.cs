@@ -40,6 +40,7 @@ public static class Quality
                 switch (kv[0]) { case "volume": if (float.TryParse(kv[1], System.Globalization.CultureInfo.InvariantCulture, out var v)) m.Volume = Math.Clamp(v, 0, 1); break;
                                  case "quality": if (Enum.TryParse<QualityLevel>(kv[1], out var l)) Level = l; break;
                                  case "bloom": m.Bloom = kv[1] == "1"; break;
+                                 case "lang": if (Enum.TryParse<Lang>(kv[1], out var lg)) Loc.Set(lg, false); Loc.Chosen = true; break;
                                  case "best": int.TryParse(kv[1], out Best); break; }
             }
         }
@@ -51,7 +52,7 @@ public static class Quality
         try
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path_)!);
-            File.WriteAllLines(Path_, [$"volume={m.Volume.ToString(System.Globalization.CultureInfo.InvariantCulture)}", $"quality={Level}", $"bloom={(m.Bloom ? 1 : 0)}", $"best={Best}"]);
+            File.WriteAllLines(Path_, [$"volume={m.Volume.ToString(System.Globalization.CultureInfo.InvariantCulture)}", $"quality={Level}", $"bloom={(m.Bloom ? 1 : 0)}", $"best={Best}", .. Loc.Chosen ? new[] { $"lang={Loc.Current}" } : []]);
         }
         catch { }
     }

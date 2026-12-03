@@ -8,12 +8,13 @@
 
   <ItemGroup>
     <PackageReference Include="YotsubaShader.HlslSyntax" Version="1.0.2" />
+    <PackageReference Include="YotsubaShader.IDE.Analyzer" Version="1.0.2" PrivateAssets="all" />
     <PackageReference Include="YotsubaShader.Language" Version="1.0.2" />
     <PackageReference Include="YotsubaShader.SpirvSyntax" Version="1.0.2" />
   </ItemGroup>
 
   <Target Name="CompileShaders" BeforeTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'">
-    <Exec Command="yotsuba add &quot;$(MSBuildProjectFullPath)&quot; --target spirv" />
+    <Exec Command="yotsuba add &quot;$(MSBuildProjectFullPath)&quot; --target spirv --target wgsl" />
     <ItemGroup>
       <Compile Remove="YotsubaShader.g.cs" />
       <Compile Include="YotsubaShader.g.cs" />

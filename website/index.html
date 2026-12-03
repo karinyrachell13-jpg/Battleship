@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BATTLESHIP — Comanda tu flota</title>
+<meta name="description" content="Combate naval en tiempo real para móvil y escritorio. 77 shaders escritos en C# con Yotsuba Shader, a 60 fps.">
+<meta name="theme-color" content="#d9ece7">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Archivo:wght@400;500;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --abyss:#050d17; --navy:#0d2540; --sea:#3fa7a8; --foam:#cfeff0;
+  --amber:#f0c85a; --red:#e0524c; --cyan:#68d6ea; --violet:#a98cf2;
+  --ink:#0b2036; --mute:#4a6572; --paper:#d9ece7; --paper2:#cbe3dd; --ochre:#9a6a0e; --teal:#14707a; --line:rgba(11,32,54,.22);
+  --pix:'Silkscreen',ui-monospace,monospace; --txt:'Archivo',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,monospace;
+  --gut:clamp(18px,4vw,64px); --hh:58px; --th:54px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;background:var(--paper)}
+body{font-family:var(--txt);color:var(--ink);background:var(--paper);line-height:1.6;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+img,video{display:block;max-width:100%}
+section,[id]{scroll-margin-top:calc(var(--hh) + var(--th) + 8px)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:90;opacity:.06;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+
+/* ───────── global header ───────── */
+.head{position:fixed;inset:0 0 auto 0;height:var(--hh);z-index:80;display:flex;align-items:center;justify-content:space-between;padding:0 var(--gut);
+  font-family:var(--pix);font-size:12px;letter-spacing:.1em;color:#fff;transition:background .3s,color .3s}
+.head.solid{background:rgba(5,13,23,.92);backdrop-filter:blur(8px)}
+.head .brand{text-decoration:none;font-size:15px;letter-spacing:.12em}
+.head nav{display:flex;gap:30px}
+.head nav a{text-decoration:none;opacity:.85}
+.head nav a:hover{opacity:1;color:var(--amber)}
+.head .go{background:var(--amber);color:var(--abyss);padding:9px 16px;text-decoration:none}
+@media(max-width:860px){.head nav{display:none}}
+
+/* ───────── hero ───────── */
+.hero{position:relative;height:100svh;min-height:560px;display:grid;place-items:center;overflow:hidden;isolation:isolate;color:#fff;text-align:center}
+.hero video,.hero .poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-3}
+.hero::before{content:"";position:absolute;inset:0;z-index:-2;
+  background:radial-gradient(90% 80% at 50% 45%,rgba(5,13,23,.2),rgba(5,13,23,.78) 100%),linear-gradient(180deg,rgba(5,13,23,.55),transparent 22%,transparent 60%,rgba(5,13,23,.85))}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;opacity:.25;mix-blend-mode:multiply;background-image:radial-gradient(rgba(5,13,23,.9) 1px,transparent 1.4px);background-size:4px 4px}
+.logo{font-family:var(--pix);font-weight:700;font-size:clamp(36px,10.2vw,200px);line-height:.9;letter-spacing:-.02em;white-space:nowrap;text-shadow:0 .04em 0 var(--navy),0 .08em 0 rgba(5,13,23,.5)}
+.logo span{display:inline-block;opacity:0;transform:translateY(.4em);animation:rise .8s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes rise{to{opacity:1;transform:none}}
+.tag{display:inline-block;margin-top:clamp(14px,2.6vh,28px);font-family:var(--pix);font-size:clamp(14px,2.2vw,28px);letter-spacing:.08em;color:var(--amber);padding-bottom:10px;border-bottom:3px solid var(--amber)}
+.hero .cta-wrap{position:absolute;left:0;right:0;bottom:clamp(28px,7vh,70px);display:flex;flex-direction:column;align-items:center;gap:18px}
+.btn{font-family:var(--pix);font-size:14px;letter-spacing:.1em;text-decoration:none;padding:17px 34px;border:2px solid var(--amber);color:var(--amber);transition:transform .15s,background .2s}
+.btn.fill{background:var(--amber);color:var(--abyss);box-shadow:5px 5px 0 var(--navy)}
+.btn:hover{transform:translate(-2px,-2px)}
+.btn.ghost{border-color:#fff;color:#fff}
+.scroll{font-family:var(--mono);font-size:11px;letter-spacing:.3em;color:#b9ccd3;text-transform:uppercase}
+
+/* ───────── sticky tab bar (after hero) ───────── */
+.tabs{position:sticky;top:var(--hh);z-index:70;height:var(--th);background:rgba(5,13,23,.94);backdrop-filter:blur(8px);color:#fff;display:flex;align-items:center;justify-content:center;gap:clamp(14px,2.4vw,40px);padding:0 var(--gut);font-family:var(--pix);font-size:12px;letter-spacing:.08em;overflow-x:auto;scrollbar-width:none;border-top:1px solid rgba(255,255,255,.12)}
+.tabs::-webkit-scrollbar{display:none}
+.tabs a{text-decoration:none;white-space:nowrap;padding:18px 0 15px;border-bottom:3px solid transparent;opacity:.75;transition:opacity .2s,border-color .2s}
+.tabs a:hover{opacity:1}
+.tabs a.on{opacity:1;border-color:var(--amber)}
+.tabs .go{margin-left:auto;background:var(--amber);color:var(--abyss);padding:9px 16px;border:0;opacity:1;white-space:nowrap}
+@media(max-width:900px){.tabs{justify-content:flex-start}.tabs .go{display:none}}
+
+/* ───────── generic section pieces ───────── */
+section{position:relative;padding:clamp(70px,10vw,150px) var(--gut)}
+.wrap{max-width:1300px;margin:0 auto}
+.pill{display:block;width:max-content;max-width:100%;margin:0 auto 22px;font-family:var(--mono);font-size:12px;letter-spacing:.24em;text-transform:uppercase;padding:7px 22px;border-block:1px solid currentColor;color:var(--ochre)}
+.dark .pill{color:var(--amber)}
+h2{font-family:var(--pix);font-weight:700;text-align:center;text-transform:uppercase;font-size:clamp(28px,5.2vw,74px);line-height:1;letter-spacing:-.01em;max-width:18ch;margin:0 auto}
+h2 em{font-style:normal;color:var(--abyss);background:var(--amber);padding:0 .14em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.sub{max-width:62ch;margin:24px auto 0;text-align:center;color:var(--mute);font-size:clamp(16px,1.4vw,19px)}
+.dark{color:#fff;background:var(--abyss)}
+.dark .sub{color:#c3d4da}
+.rv{opacity:0;transform:translateY(30px);transition:opacity .8s,transform .8s cubic-bezier(.2,.8,.2,1)}
+.rv.in{opacity:1;transform:none}
+.bgimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+.dark .veil{position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(5,13,23,.8),rgba(5,13,23,.62) 45%,rgba(5,13,23,.92))}
+.dark .wrap{position:relative;z-index:2}
+
+/* ───────── el juego: three columns ───────── */
+.cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(18px,3vw,44px);margin-top:clamp(40px,6vw,80px)}
+.col .frame{position:relative;border:2px solid var(--navy);box-shadow:8px 8px 0 var(--navy);aspect-ratio:16/10;overflow:hidden;background:#000}
+.col .frame video{width:100%;height:100%;object-fit:cover;object-position:50% 45%}
+.col .frame::after{content:"";position:absolute;left:0;right:0;bottom:0;height:8px;background:var(--amber)}
+.col h3{font-family:var(--pix);text-transform:uppercase;font-size:clamp(17px,1.9vw,26px);line-height:1.1;margin:34px 0 12px;text-align:center}
+.col p{color:var(--mute);text-align:center;max-width:36ch;margin:0 auto}
+@media(max-width:900px){.cols3{grid-template-columns:1fr;max-width:560px;margin-inline:auto}}
+
+/* ───────── la flota: three tall cards ───────── */
+.cards3{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(16px,2.4vw,34px);margin-top:clamp(40px,6vw,80px)}
+.card{background:var(--abyss);color:#fff;border-top:6px solid var(--c);display:flex;flex-direction:column;box-shadow:8px 8px 0 var(--navy)}
+.card .art{aspect-ratio:4/5;overflow:hidden;position:relative}
+.card .art img{width:100%;height:100%;object-fit:cover;object-position:var(--pos,50% 50%);transition:transform .8s}
+.card:hover .art img{transform:scale(1.06)}
+.card .art::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 45%,var(--abyss))}
+.card .txt{padding:6px 26px 34px;margin-top:-44px;position:relative;z-index:1}
+.card h3{font-family:var(--pix);font-size:clamp(24px,2.8vw,40px);text-transform:uppercase;color:var(--c);margin-bottom:12px}
+.card p{color:#c3d4da;font-size:15.5px}
+@media(max-width:900px){.cards3{grid-template-columns:1fr;max-width:480px;margin-inline:auto}}
+
+/* ───────── ultimates / armamento: full-bleed ───────── */
+.bleed{min-height:min(90svh,820px);display:grid;align-items:center;overflow:hidden;isolation:isolate}
+.bleed .wrap{max-width:1100px}
+.bleed h2{max-width:14ch}
+.bleed .sub{max-width:58ch}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-top:clamp(36px,5vw,64px);border-top:1px solid rgba(255,255,255,.3)}
+.stat{padding:26px 14px 0;text-align:center}
+.stat b{display:block;font-family:var(--pix);font-weight:700;font-size:clamp(40px,6vw,88px);line-height:.9;color:var(--amber);text-shadow:.05em .05em 0 var(--navy)}
+.stat span{font-family:var(--mono);font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:#c3d4da;display:block;margin-top:12px}
+
+/* gallery strip */
+.gal{padding-inline:0;background:var(--paper2)}
+.gal .wrap{padding-inline:var(--gut)}
+.strip{display:flex;gap:22px;overflow-x:auto;padding:46px var(--gut) 30px;scroll-snap-type:x mandatory;scrollbar-width:thin;scrollbar-color:var(--navy) var(--paper2)}
+.strip figure{flex:0 0 min(78vw,760px);scroll-snap-align:center}
+.strip figure img{width:100%;aspect-ratio:2532/1170;object-fit:cover;border:2px solid var(--navy);transition:transform .4s}
+.strip figure:hover img{transform:translateY(-6px) rotate(-.4deg)}
+.strip figcaption{font-family:var(--mono);font-size:11px;letter-spacing:.18em;color:var(--mute);text-transform:uppercase;margin-top:12px;display:flex;justify-content:space-between}
+.strip figcaption b{color:var(--ink);font-weight:500}
+
+/* performance */
+.perf-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(30px,6vw,100px);align-items:start;margin-top:clamp(40px,6vw,80px)}
+.fps{font-family:var(--pix);font-weight:700;line-height:.8;font-size:clamp(120px,20vw,300px);color:var(--amber);text-shadow:.04em .04em 0 var(--navy)}
+.fps small{display:block;font-size:.15em;letter-spacing:.2em;color:var(--teal);margin-top:.9em;text-shadow:none}
+.spark{margin-top:26px;border:2px solid var(--navy);padding:12px;background:rgba(255,255,255,.4)}
+.spark canvas{width:100%;height:70px;display:block}
+.spark p{font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:var(--mute);margin-top:8px;text-transform:uppercase}
+table{width:100%;border-collapse:collapse;font-size:15px}
+caption{text-align:left;font-family:var(--mono);font-size:12px;letter-spacing:.2em;color:var(--ochre);text-transform:uppercase;padding-bottom:14px}
+th,td{text-align:left;padding:15px 14px 15px 0;border-top:1px solid var(--line);vertical-align:top}
+th{font-family:var(--mono);font-weight:500;font-size:12px;letter-spacing:.16em;color:var(--teal);text-transform:uppercase;width:22%}
+td:nth-child(2){color:var(--mute);width:35%}
+thead th{border-top:0;color:var(--mute);padding-bottom:8px}
+.note{margin-top:22px;font-family:var(--mono);font-size:12px;color:var(--mute);max-width:60ch}
+@media(max-width:900px){.perf-grid{grid-template-columns:1fr}}
+.perf{background:var(--paper2)}
+
+/* platforms */
+.plats{display:grid;grid-template-columns:repeat(6,1fr);margin-top:clamp(40px,6vw,80px);border:2px solid var(--navy);background:rgba(255,255,255,.25)}
+.plat{padding:34px 22px 28px;border-right:1px solid var(--line);position:relative;transition:background .3s;min-height:230px;display:flex;flex-direction:column;justify-content:space-between}
+.plat:last-child{border-right:0}
+.plat:hover{background:rgba(255,255,255,.55)}
+.plat .lg{width:54px;height:54px;object-fit:contain;object-position:left center}
+.plat h4{font-family:var(--pix);font-size:20px;margin-top:22px}
+.plat span{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--mute);text-transform:uppercase;display:block;margin-top:6px}
+.plat i{position:absolute;top:16px;right:16px;font-style:normal;font-family:var(--pix);font-size:10px;letter-spacing:.1em;color:var(--ochre)}
+@media(max-width:1000px){.plats{grid-template-columns:repeat(3,1fr)}.plat:nth-child(3){border-right:0}.plat:nth-child(-n+3){border-bottom:1px solid var(--line)}}
+@media(max-width:560px){.plats{grid-template-columns:repeat(2,1fr)}.plat{border-bottom:1px solid var(--line)}.plat:nth-child(3){border-right:1px solid var(--line)}.plat:nth-child(even){border-right:0}}
+
+/* technology */
+.tech{overflow:hidden}
+.tech::before{content:"";position:absolute;inset:0;opacity:.6;background:radial-gradient(60% 50% at 85% 15%,rgba(63,167,168,.25),transparent 70%)}
+.tech .wrap{position:relative}
+.ys{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,6fr);gap:clamp(28px,5vw,80px);margin-top:clamp(40px,6vw,80px);align-items:stretch}
+.ys-main{border:2px solid var(--navy);padding:clamp(24px,3.4vw,52px);background:rgba(255,255,255,.4);box-shadow:12px 12px 0 var(--navy)}
+.ys-main .lab{font-family:var(--mono);font-size:12px;letter-spacing:.2em;color:var(--ochre);text-transform:uppercase}
+.ys-logo{display:block;width:min(100%,520px);height:auto;margin:14px 0 20px}
+.ys-main p{opacity:.85;max-width:48ch}
+.total{display:flex;align-items:baseline;gap:18px;margin:34px 0 8px;font-family:var(--pix)}
+.total b{font-size:clamp(84px,13vw,190px);line-height:.8;color:var(--amber);font-weight:700;text-shadow:.04em .04em 0 var(--navy)}
+.total span{font-size:clamp(14px,1.7vw,22px);letter-spacing:.08em;color:var(--teal);max-width:9ch;line-height:1.15}
+.bars{display:grid;gap:18px;margin-top:26px}
+.bar-row{display:grid;grid-template-columns:110px 1fr 56px;gap:14px;align-items:center;font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase}
+.bar-row .tr{height:16px;background:rgba(11,32,54,.12);position:relative;overflow:hidden}
+.bar-row .tr i{position:absolute;inset:0 auto 0 0;width:0;background:repeating-linear-gradient(90deg,var(--c) 0 6px,transparent 6px 8px);transition:width 1.6s cubic-bezier(.2,.8,.2,1)}
+.bar-row b{font-family:var(--pix);font-size:22px;text-align:right;font-weight:400}
+.code{background:#030a12;color:#cfe6ea;border:1px solid rgba(104,214,234,.3);font-family:var(--mono);font-size:clamp(11.5px,1.05vw,14px);line-height:1.7;overflow:hidden;display:flex;flex-direction:column}
+.code .top{display:flex;justify-content:space-between;padding:12px 18px;border-bottom:1px solid rgba(104,214,234,.2);color:#8fa9b3;font-size:11px;letter-spacing:.16em;text-transform:uppercase}
+.code pre{padding:20px 22px;overflow-x:auto;flex:1;tab-size:2}
+.code .k{color:#f0c85a}.code .t{color:#68d6ea}.code .c{color:#5f7c88}.code .n{color:#e0a36a}.code .a{color:#e0524c}
+.code .out{padding:12px 18px;border-top:1px solid rgba(104,214,234,.2);color:var(--amber);font-size:11px;letter-spacing:.12em}
+.others{display:grid;grid-template-columns:repeat(4,1fr);margin-top:clamp(36px,5vw,64px);border-top:2px solid var(--navy)}
+.others div{padding:26px 22px 8px 0}
+.others .ol{height:44px;width:auto;max-width:120px;object-fit:contain;object-position:left;margin-bottom:12px}
+.others h5{font-family:var(--pix);font-size:22px}
+.others p{font-family:var(--mono);font-size:12px;color:var(--mute);margin-top:6px;max-width:26ch}
+.others small{font-family:var(--mono);font-size:10px;letter-spacing:.2em;color:var(--teal);text-transform:uppercase}
+@media(max-width:900px){.ys{grid-template-columns:1fr}.others{grid-template-columns:repeat(2,1fr)}}
+
+/* final call */
+.final{text-align:center;padding-block:clamp(100px,16vw,230px)}
+.final video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;opacity:.5}
+.final .veil{background:linear-gradient(180deg,var(--paper) 0,rgba(5,13,23,.55) 18%,rgba(5,13,23,.75) 70%,var(--abyss))!important}
+.final h2{max-width:13ch}
+.final .btns{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;margin-top:38px}
+
+/* big footer */
+footer{background:var(--abyss);color:#9fb6bf;padding:clamp(50px,7vw,90px) var(--gut) 30px}
+.fcols{max-width:1300px;margin:0 auto;display:grid;grid-template-columns:1.4fr repeat(4,1fr);gap:30px;padding-bottom:44px;border-bottom:1px solid rgba(255,255,255,.14)}
+.fcols h6{font-family:var(--pix);font-size:12px;letter-spacing:.14em;color:#fff;text-transform:uppercase;margin-bottom:16px}
+.fcols a{display:block;text-decoration:none;font-size:14px;padding:5px 0}
+.fcols a:hover{color:var(--amber)}
+.fcols .b{font-family:var(--pix);font-size:22px;color:#fff;letter-spacing:.1em}
+.fcols .by{display:flex;align-items:center;gap:10px;margin-top:18px;font-size:13px}
+.fcols .by img{width:30px;height:30px;border-radius:50%}
+.legal{max-width:1300px;margin:24px auto 0;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+@media(max-width:900px){.fcols{grid-template-columns:1fr 1fr}.fcols>div:first-child{grid-column:1/-1}}
+
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}.logo span{opacity:1;transform:none}}
+.lang{font:700 12px/1 "IBM Plex Mono",monospace;letter-spacing:.1em;color:inherit;background:transparent;border:1.5px solid currentColor;border-radius:999px;padding:8px 12px;margin-right:10px;cursor:pointer;opacity:.85}.lang:hover{opacity:1}
+</style>
+<script src="i18n.js"></script>
+</head>
+<body>
+
+<header class="head" id="head">
+  <a class="brand" href="#top">BATTLESHIP</a>
+  <nav>
+    <a href="#juego">El juego</a>
+    <a href="#flota">La flota</a>
+    <a href="#armamento">Armamento</a>
+    <a href="#rendimiento">Rendimiento</a>
+    <a href="#plataformas">Plataformas</a>
+    <a href="#tecnologia">Tecnología</a>
+  </nav>
+  <div style="display:flex;align-items:center"><button class="lang" id="lang" type="button" aria-label="Switch to English">EN</button><a class="go" href="play/">Jugar</a></div>
+</header>
+
+<main id="top">
+<!-- HERO -->
+<div class="hero">
+  <img class="poster" src="img/hero_poster.jpg?v=3" alt="">
+  <video src="media/hero.mp4?v=3" poster="img/hero_poster.jpg?v=3" autoplay muted loop playsinline preload="auto"></video>
+  <div>
+    <div class="logo" aria-label="Battleship"><span style="animation-delay:.05s">B</span><span style="animation-delay:.1s">A</span><span style="animation-delay:.15s">T</span><span style="animation-delay:.2s">T</span><span style="animation-delay:.25s">L</span><span style="animation-delay:.3s">E</span><span style="animation-delay:.35s">S</span><span style="animation-delay:.4s">H</span><span style="animation-delay:.45s">I</span><span style="animation-delay:.5s">P</span></div>
+    <div class="tag">COMANDA TU FLOTA</div>
+  </div>
+  <div class="cta-wrap">
+    <a class="btn fill" href="play/">JUGAR AHORA</a>
+    <div class="scroll">Desciende</div>
+  </div>
+</div>
+
+<!-- TAB BAR -->
+<nav class="tabs" id="tabs" aria-label="Secciones">
+  <a href="#juego">El juego</a>
+  <a href="#flota">La flota</a>
+  <a href="#ultimates">Ultimates</a>
+  <a href="#armamento">Armamento</a>
+  <a href="#rendimiento">60 fps</a>
+  <a href="#plataformas">Plataformas</a>
+  <a href="#tecnologia">Tecnología</a>
+  <a class="go" href="play/">JUGAR AHORA</a>
+</nav>
+
+<!-- EL JUEGO -->
+<section id="juego">
+  <div class="wrap">
+    <span class="pill rv">Combate naval en tiempo real</span>
+    <h2 class="rv">Estrategia y acción en <em>alta mar</em></h2>
+    <p class="sub rv">Un buque insignia, una flota y un mar que reacciona. Si tu insignia cae, pierdes.</p>
+    <div class="cols3">
+      <article class="col rv">
+        <div class="frame"><video src="media/clip_combat.mp4?v=3" poster="img/s2.jpg?v=3" muted loop playsinline preload="none" data-lazy></video></div>
+        <h3>Una flota que responde</h3>
+        <p>Diriges el buque insignia mientras tu flota flanquea y los enemigos te cazan a ti. El humo, la espuma y las ondas dibujan lo que pasa.</p>
+      </article>
+      <article class="col rv">
+        <div class="frame"><video src="media/clip_ultimates.mp4?v=3" poster="img/s4.jpg?v=3" muted loop playsinline preload="none" data-lazy></video></div>
+        <h3>Cada disparo, un plano</h3>
+        <p>Torpedos, misiles y bombardeos cortan la acción con su propia cámara y su propio acabado visual. Nada se repite.</p>
+      </article>
+      <article class="col rv">
+        <div class="frame"><video src="media/clip_icbm.mp4?v=3" poster="img/s6.jpg?v=3" muted loop playsinline preload="none" data-lazy></video></div>
+        <h3>Desde la órbita</h3>
+        <p>Un satélite, un lanzamiento en frío y un misil intercontinental que cae en picado mientras el juego sigue corriendo.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- LA FLOTA -->
+<section id="flota" style="background:var(--paper2)">
+  <div class="wrap">
+    <span class="pill rv">Armas</span>
+    <h2 class="rv">Tres armas <em>únicas</em></h2>
+    <p class="sub rv">Cada una se juega distinto, tiene su recarga y su cámara. Elige cómo hundir al enemigo.</p>
+    <div class="cards3">
+      <article class="card rv" style="--c:var(--cyan);--pos:46% 50%">
+        <div class="art"><img loading="lazy" src="img/s3.jpg?v=3" alt="Mar abierto con espuma"></div>
+        <div class="txt"><h3>Torpedos</h3><p>Se deslizan bajo la superficie con cámara lateral y levantan una columna de agua al impactar. Recargan más despacio que la munición, pero golpean más fuerte.</p></div>
+      </article>
+      <article class="card rv" style="--c:var(--red);--pos:42% 50%">
+        <div class="art"><img loading="lazy" src="img/s1.jpg?v=3" alt="Explosión de un misil sobre el mar"></div>
+        <div class="txt"><h3>Misiles</h3><p>Guiados, con cámara de persecución que sigue el vuelo hasta el blanco. Fijas el objetivo, disparas y ves cómo llega.</p></div>
+      </article>
+      <article class="card rv" style="--c:var(--violet);--pos:44% 50%">
+        <div class="art"><img loading="lazy" src="img/s9.jpg?v=3" alt="Combate con escudo y explosión"></div>
+        <div class="txt"><h3>Aviones</h3><p>Despegan de tu cubierta y los pilotas tú durante 30 segundos, con bombas, ametralladora y misiles. Luego regresan.</p></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ULTIMATES -->
+<section class="dark bleed" id="ultimates">
+  <img class="bgimg" loading="lazy" src="img/bg_ultimates.jpg?v=3" alt="">
+  <div class="veil"></div>
+  <div class="wrap">
+    <span class="pill rv">Ultimates</span>
+    <h2 class="rv">Cuando todo <em>cambia</em></h2>
+    <p class="sub rv">Cada habilidad canaliza su poder en un corte de cámara: núcleo emisivo, estela, onda de choque, distorsión, aberración cromática y halftone, apilados en capas de shaders.</p>
+    <div class="stats rv">
+      <div class="stat"><b>30</b><span>capas de ultimate</span></div>
+      <div class="stat"><b>10+</b><span>shaders por habilidad</span></div>
+      <div class="stat"><b>1</b><span>misil intercontinental</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ARMAMENTO -->
+<section class="dark bleed" id="armamento">
+  <img class="bgimg" loading="lazy" src="img/bg_armamento.jpg?v=3" alt="">
+  <div class="veil"></div>
+  <div class="wrap">
+    <span class="pill rv">Armamento y tesoros</span>
+    <h2 class="rv">Forja tu <em>arsenal</em></h2>
+    <p class="sub rv">Gana dinero por cada baja y cada cofre, y gástalo en el armamento. Por el mapa aparecen tesoros: reparación para la flota, escudo antimisil y armadura que reduce el daño un 30 % durante 25 segundos.</p>
+    <div class="stats rv">
+      <div class="stat"><b>20</b><span>niveles</span></div>
+      <div class="stat"><b>60</b><span>armamentos</span></div>
+      <div class="stat"><b>3</b><span>tesoros</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- CAPTURAS -->
+<section class="gal">
+  <div class="wrap">
+    <span class="pill rv">Capturas</span>
+    <h2 class="rv">Capturas del <em>juego</em></h2>
+    <p class="sub rv">Todo lo que ves está capturado del propio juego en ejecución, a 60 fps.</p>
+  </div>
+  <div class="strip" tabindex="0">
+    <figure><img loading="lazy" src="img/s1.jpg?v=3" alt="Explosión sobre el mar durante una oleada"><figcaption><b>Impacto</b><span>Nivel 8 · Oleada 1</span></figcaption></figure>
+    <figure><img loading="lazy" src="img/s2.jpg?v=3" alt="Buques enemigos marcados con anillos rojos"><figcaption><b>Enemigos</b><span>Blancos fijados</span></figcaption></figure>
+    <figure><img loading="lazy" src="img/s3.jpg?v=3" alt="Agua del mar con ondas y espuma"><figcaption><b>Mar</b><span>Olas y espuma</span></figcaption></figure>
+    <figure><img loading="lazy" src="img/s4.jpg?v=3" alt="Pantalla de oleada superada"><figcaption><b>Oleada superada</b><span>Corte de cámara</span></figcaption></figure>
+    <figure><img loading="lazy" src="img/s6.jpg?v=3" alt="Satélite en órbita antes del lanzamiento"><figcaption><b>Órbita</b><span>Misil intercontinental</span></figcaption></figure>
+    <figure><img loading="lazy" src="img/s7.jpg?v=3" alt="Selector de niveles"><figcaption><b>Campaña</b><span>20 niveles</span></figcaption></figure>
+    <figure><img loading="lazy" src="img/s9.jpg?v=3" alt="Combate con escudo y explosión"><figcaption><b>Escudo</b><span>Antimisil</span></figcaption></figure>
+  </div>
+</section>
+
+<!-- RENDIMIENTO -->
+<section class="perf" id="rendimiento">
+  <div class="wrap">
+    <span class="pill rv">Rendimiento</span>
+    <h2 class="rv">Hecho para <em>60 fps</em></h2>
+    <div class="perf-grid">
+      <div class="rv">
+        <div class="fps"><span>60</span><small>CUADROS POR SEGUNDO</small></div>
+        <div class="spark"><canvas id="spark" width="600" height="70"></canvas><p>Tiempo de cuadro de esta página · meta: 16,7 ms</p></div>
+      </div>
+      <div class="rv">
+        <table>
+          <caption>Para 60 fps estables</caption>
+          <thead><tr><th></th><th>Mínimo</th><th>Recomendado</th></tr></thead>
+          <tbody>
+            <tr><th>Móvil</th><td>iPhone 12 o equivalente · 4 GB de RAM</td><td>iPhone 13 en adelante, gama alta Android con Vulkan</td></tr>
+            <tr><th>Escritorio</th><td>GPU integrada con Vulkan 1.1 o Metal (M1)</td><td>GPU dedicada · 120 fps en Apple Silicon</td></tr>
+            <tr><th>Gráficos</th><td>Vulkan 1.1 · MoltenVK en macOS e iOS</td><td>Vulkan 1.3 · WebGPU en el navegador</td></tr>
+            <tr><th>Memoria</th><td>4 GB</td><td>8 GB</td></tr>
+            <tr><th>Calidad</th><td>Resolución dinámica automática</td><td>Resolución nativa · calidad Alta</td></tr>
+          </tbody>
+        </table>
+        <p class="note">En móvil el juego ajusta la resolución de render al vuelo para sostener los 60 fps, también durante el misil intercontinental.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PLATAFORMAS -->
+<section id="plataformas">
+  <div class="wrap">
+    <span class="pill rv">Plataformas</span>
+    <h2 class="rv">Un código, <em>seis</em> pantallas</h2>
+    <p class="sub rv">El mismo motor y los mismos shaders en todas partes. Elige dónde te toca zarpar.</p>
+    <div class="plats rv">
+      <div class="plat"><i>DISPONIBLE</i><img class="lg" src="img/logos/linux.svg" alt="Logo de Linux" loading="lazy"><div><h4>Linux</h4><span>Vulkan</span></div></div>
+      <div class="plat"><i>DISPONIBLE</i><img class="lg" src="img/logos/apple.svg" alt="Logo de macOS" loading="lazy"><div><h4>macOS</h4><span>Vulkan · MoltenVK</span></div></div>
+      <div class="plat"><i>DISPONIBLE</i><img class="lg" src="img/logos/windows.svg" alt="Logo de Windows" loading="lazy"><div><h4>Windows</h4><span>Vulkan</span></div></div>
+      <div class="plat"><i>DISPONIBLE</i><img class="lg" src="img/logos/android.svg" alt="Logo de Android" loading="lazy"><div><h4>Android</h4><span>Vulkan</span></div></div>
+      <div class="plat"><i>DISPONIBLE</i><img class="lg" src="img/logos/ios.svg" alt="Logo de iOS" loading="lazy"><div><h4>iOS</h4><span>Vulkan · MoltenVK</span></div></div>
+      <div class="plat"><i>DISPONIBLE</i><img class="lg" src="img/logos/webgpu.svg" alt="Logo de WebGPU" loading="lazy"><div><h4>Web</h4><span>WebGPU</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- TECNOLOGÍA -->
+<section class="tech" id="tecnologia" style="background:var(--paper)">
+  <div class="wrap">
+    <span class="pill rv">Tecnología</span>
+    <h2 class="rv">Cada píxel, escrito en <em>C#</em></h2>
+    <div class="ys">
+      <div class="ys-main rv">
+        <div class="lab">Shaders con</div>
+        <img class="ys-logo" src="img/logos/yotsuba-shader-light.png" alt="Yotsuba Shader">
+        <p>Ningún archivo GLSL ni HLSL escrito a mano. Todos los shaders del juego se escriben como clases de C#, se verifican con el compilador y salen como SPIR-V listo para la GPU.</p>
+        <div class="total"><b data-count="77">0</b><span>SHADERS EN TOTAL</span></div>
+        <div class="bars">
+          <div class="bar-row"><span>Fragment</span><div class="tr"><i style="--c:var(--amber)" data-w="63"></i></div><b data-count="63">0</b></div>
+          <div class="bar-row"><span>Vertex</span><div class="tr"><i style="--c:var(--teal)" data-w="8"></i></div><b data-count="8">0</b></div>
+          <div class="bar-row"><span>Compute</span><div class="tr"><i style="--c:var(--red)" data-w="6"></i></div><b data-count="6">0</b></div>
+        </div>
+      </div>
+      <div class="code rv">
+        <div class="top"><span>Ejemplo · Yotsuba Shader</span><span>C# → SPIR-V</span></div>
+<pre><span class="c">// El mar se evalúa por índice: cada hilo, un píxel.</span>
+<span class="a">[ShaderStage(Stage.Compute)]</span>
+<span class="a">[numthreads(8, 8, 1)]</span>
+<span class="k">public void</span> <span class="t">Main</span>(<span class="a">[BuiltIn_GlobalInvocationId]</span> <span class="t">uvec3</span> gid)
+{
+  <span class="t">vec2</span> p  = <span class="t">vec2</span>(gid.X, gid.Y) * Scale;
+  <span class="t">vec3</span> hd = <span class="t">HeightD</span>(p);       <span class="c">// altura + normal</span>
+  <span class="t">vec3</span> n  = <span class="t">Normalize</span>(<span class="t">vec3</span>(-hd.Y, <span class="n">1.0f</span>, -hd.Z));
+  <span class="t">float</span> fres = <span class="t">Pow</span>(<span class="n">1f</span> - n.Y, <span class="n">5f</span>);
+  Dst[gid.Y * W + gid.X] = <span class="t">Pack</span>(<span class="t">Shade</span>(n, fres));
+}</pre>
+        <div class="out">ToSpirV() → 6 compute · 8 vertex · 63 fragment</div>
+      </div>
+    </div>
+    <div class="others rv">
+      <div><small>Ventanas y entrada</small><img class="ol" src="img/logos/sdl.png" alt="Logo de SDL"><h5>SDL3</h5><p>Ventana, multitáctil y audio en todas las plataformas.</p></div>
+      <div><small>Escritorio y móvil</small><img class="ol" src="img/logos/vulkan.svg" alt="Logo de Vulkan"><h5>Vulkan</h5><p>Con MoltenVK en macOS e iOS.</p></div>
+      <div><small>Navegador</small><img class="ol" src="img/logos/webgpu.svg" alt="Logo de WebGPU"><h5>WebGPU</h5><p>El mismo juego dentro de la pestaña.</p></div>
+      <div><small>Lenguaje</small><img class="ol" src="img/logos/dotnet.svg" alt="Logo de .NET"><h5>C# · .NET 10</h5><p>AOT completo en iOS; un solo código base.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- LLAMADA FINAL -->
+<section class="dark final">
+  <video src="media/hero.mp4?v=3" muted loop playsinline autoplay></video>
+  <div class="veil"></div>
+  <div class="wrap">
+    <span class="pill">Zarpa cuando quieras</span>
+    <h2>Conviértete en <em>almirante</em></h2>
+    <div class="btns">
+      <a class="btn fill" href="play/">JUGAR AHORA</a>
+      <a class="btn ghost" href="#flota">CONOCE LA FLOTA</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="fcols">
+    <div>
+      <div class="b">BATTLESHIP</div>
+      <p style="margin-top:12px;max-width:34ch;font-size:14px">Combate naval en tiempo real para móvil y escritorio.</p>
+      <div class="by"><img src="img/logos/yotsuba-emblem.png" alt=""> Shaders con Yotsuba Shader</div>
+    </div>
+    <div><h6>El juego</h6><a href="#juego">Visión general</a><a href="#flota">La flota</a><a href="#ultimates">Ultimates</a><a href="#armamento">Armamento</a></div>
+    <div><h6>Rendimiento</h6><a href="#rendimiento">60 fps</a><a href="#rendimiento">Requisitos</a></div>
+    <div><h6>Plataformas</h6><a href="#plataformas">Linux</a><a href="#plataformas">macOS · Windows</a><a href="#plataformas">Android · iOS</a><a href="play/">Web</a></div>
+    <div><h6>Tecnología</h6><a href="#tecnologia">Yotsuba Shader</a><a href="#tecnologia">SDL3</a><a href="#tecnologia">Vulkan · WebGPU</a><a href="#tecnologia">C# · .NET 10</a></div>
+  </div>
+  <div class="legal"><span>© Battleship</span><span>Hecho con C# · Yotsuba Shader · SDL3 · Vulkan</span></div>
+</footer>
+
+<script>
+(()=>{
+  const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // header gets a solid backdrop after the hero
+  const head=$('#head'); const onS=()=>head.classList.toggle('solid',scrollY>40); addEventListener('scroll',onS,{passive:true}); onS();
+
+  // reveal
+  const io=new IntersectionObserver(es=>es.forEach(e=>{ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target);} }),{threshold:.12});
+  $$('.rv').forEach(el=>io.observe(el));
+
+  // videos play only while visible
+  const vio=new IntersectionObserver(es=>es.forEach(e=>{
+    const v=e.target;
+    if(e.isIntersecting){ if(v.dataset.lazy!==undefined&&v.preload==='none')v.preload='auto'; if(!reduce)v.play().catch(()=>{}); } else v.pause();
+  }),{threshold:.2,rootMargin:'200px'});
+  $$('video').forEach(v=>vio.observe(v));
+  if(reduce)$$('video').forEach(v=>v.removeAttribute('autoplay'));
+
+  // active tab follows the section in view
+  const tabs=$$('#tabs a[href^="#"]:not(.go)'), map=new Map(tabs.map(a=>[a.getAttribute('href').slice(1),a]));
+  const spy=new IntersectionObserver(es=>es.forEach(e=>{
+    if(e.isIntersecting){ tabs.forEach(t=>t.classList.remove('on')); const a=map.get(e.target.id); if(a){a.classList.add('on'); a.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'});} }
+  }),{rootMargin:'-40% 0px -55% 0px'});
+  map.forEach((_,id)=>{const el=document.getElementById(id); if(el)spy.observe(el);});
+
+  // counters + bars
+  const count=(el,to,dur=1500)=>{
+    if(reduce){el.textContent=to;return;}
+    const t0=performance.now(); const step=t=>{const k=Math.min(1,(t-t0)/dur);el.textContent=Math.round(to*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(step)}; requestAnimationFrame(step);
+  };
+  const cio=new IntersectionObserver(es=>es.forEach(e=>{
+    if(!e.isIntersecting)return; cio.unobserve(e.target);
+    $$('[data-count]').forEach(b=>count(b,+b.dataset.count));
+    $$('[data-w]').forEach(i=>i.style.width=(+i.dataset.w/77*100+6)+'%');
+  }),{threshold:.35});
+  cio.observe($('.ys-main'));
+
+  // frame-time graph (real rAF timing of this page, against a 16.7 ms target)
+  const cv=$('#spark'), cx=cv.getContext('2d'), N=120, buf=new Array(N).fill(16.7); let last=performance.now();
+  function draw(){
+    const w=cv.width,h=cv.height; cx.clearRect(0,0,w,h);
+    cx.strokeStyle='rgba(11,32,54,.3)'; cx.lineWidth=1; cx.setLineDash([4,5]);
+    const y60=h-(16.7/33.4)*h; cx.beginPath(); cx.moveTo(0,y60); cx.lineTo(w,y60); cx.stroke(); cx.setLineDash([]);
+    cx.strokeStyle='#0b2036'; cx.lineWidth=2; cx.beginPath();
+    buf.forEach((v,i)=>{const x=i/(N-1)*w,y=h-Math.min(1,v/33.4)*h; i?cx.lineTo(x,y):cx.moveTo(x,y)}); cx.stroke();
+  }
+  function frame(t){ buf.push(t-last); buf.shift(); last=t; draw(); requestAnimationFrame(frame); }
+  if(!reduce) requestAnimationFrame(frame); else draw();
+})();
+</script>
+</body>
+</html>

@@ -90,7 +90,7 @@ public sealed class IcbmRun
         f.BayGlow = S(5.2f, 6.2f, t) * (1f - S(8.6f, 9.8f, t));
         f.Flash = MathF.Max(0f, 1f - MathF.Abs(t - Ignition) * 3.2f) * 0.9f;
         f.AltitudeKm = t < Ignition ? 408f : MathF.Max(0f, 408f - 396f * S(Ignition, Boost, t));
-        f.Phase = t < 5.5f ? "ORBITA  ENLACE SATELITAL" : t < Ignition ? "COMPUERTA ABIERTA  LANZAMIENTO EN FRIO" : t < Boost ? "IGNICION  ASCENSO BALISTICO" : "REENTRADA";
+        f.Phase = t < 5.5f ? Loc.T("ORBITA  ENLACE SATELITAL") : t < Ignition ? Loc.T("COMPUERTA ABIERTA  LANZAMIENTO EN FRIO") : t < Boost ? Loc.T("IGNICION  ASCENSO BALISTICO") : Loc.T("REENTRADA");
         f.Reticle = S(Boost - 1f, Boost + 0.2f, t) * (1f - S(Cut - 0.6f, Cut, t));
         f.Wipe = S(14.15f, 14.9f, t);
 
@@ -137,7 +137,7 @@ public sealed class IcbmRun
         var tg = new Vector3(Target.X, 0f, Target.Y);
         f.MissilePos = mp; f.MissileDir = md; f.MissileVisible = !Impacted && t < ImpactT; f.MissileScale = 6f;
         f.Heat = 0.95f; f.Plasma = 0.7f * (1f - S(15f, 15.6f, t)); f.Thrust = 0.0f;
-        f.AltitudeKm = MathF.Max(0f, 11f * (1f - (t - Cut) / (ImpactT - Cut))); f.Phase = t < ImpactT ? "FASE TERMINAL  OBJETIVO FIJADO" : "IMPACTO CONFIRMADO";
+        f.AltitudeKm = MathF.Max(0f, 11f * (1f - (t - Cut) / (ImpactT - Cut))); f.Phase = t < ImpactT ? Loc.T("FASE TERMINAL  OBJETIVO FIJADO") : Loc.T("IMPACTO CONFIRMADO");
         f.Mach = t < ImpactT ? 28f : 0f;
         var camBase = tg + new Vector3(70f, 34f, 56f);
         if (t < ImpactT)

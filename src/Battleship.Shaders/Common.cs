@@ -1,4 +1,8 @@
+﻿using YotsubaShader.Compiler.Metadata;
 using YotsubaShader.SpirvSyntax.Types;
+
+// Every shader must be valid for all Vulkan versions and for WebGPU (the browser build uses the WGSL output).
+[assembly: ShaderTargets(Target.AllVulkan | Target.WebGpu)]
 
 namespace Battleship.Shaders;
 
@@ -59,4 +63,14 @@ public struct SceneGlobals
     public vec4 Oc3;
     public vec4 Oc4;
     public vec4 Oc5;
+    // Baked sky-irradiance probe (SH L2, basis constants folded in), xyz each
+    public vec4 Sh0;
+    public vec4 Sh1;
+    public vec4 Sh2;
+    public vec4 Sh3;
+    public vec4 Sh4;
+    public vec4 Sh5;
+    public vec4 Sh6;
+    public vec4 Sh7;
+    public vec4 Sh8;
 }

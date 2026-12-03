@@ -14,17 +14,18 @@ public struct SceneGlobals
     public System.Numerics.Vector4 ShA0, ShB0, ShA1, ShB1, ShA2, ShB2, ShA3, ShB3, ShA4, ShB4, ShA5, ShB5, ShA6, ShB6, ShA7, ShB7, Post;
     public System.Numerics.Vector4 Cin0, Cin1, Cin2, Cin3, Cin4, Cin5, Cin6;
     public System.Numerics.Vector4 Oc0, Oc1, Oc2, Oc3, Oc4, Oc5;
+    public System.Numerics.Vector4 Sh0, Sh1, Sh2, Sh3, Sh4, Sh5, Sh6, Sh7, Sh8;
 }
 
 /// <summary>Minimal Vulkan renderer (MoltenVK-aware): swapchain + one fullscreen pass driven by a Yotsuba SPIR-V module.</summary>
-public sealed unsafe partial class Renderer : IDisposable
+public sealed unsafe partial class Renderer : IGpuRenderer
 {
     const int Frames = 2;
     /// <summary>Up to 8 water shadows, two vec4 each (see SceneGlobals.ShA0/ShB0).</summary>
     /// <summary>Fraction of the display resolution the scene renders at (0.4..1); the composite pass upscales.</summary>
-    public float RenderScale = 1f;
+    float renderScale = 1f; public float RenderScale { get => renderScale; set => renderScale = value; }
     Extent2D sceneExtent;
-    public readonly System.Numerics.Vector4[] Shadows = new System.Numerics.Vector4[16];
+    readonly System.Numerics.Vector4[] shadows = new System.Numerics.Vector4[16]; public System.Numerics.Vector4[] Shadows => shadows;
     /// <summary>Platform hook for resolving the Vulkan loader (iOS links MoltenVK statically and resolves symbols from the main program).</summary>
     public static Func<Vk>? VkApiFactory;
     readonly Vk vk = (VkApiFactory ?? Vk.GetApi)();
@@ -306,18 +307,18 @@ public sealed unsafe partial class Renderer : IDisposable
     // ── Ultimate layers: each ability owns a stack of fullscreen shader passes (premultiplied blend over the scene) ──
     readonly List<(ShaderModule[] Modules, Pipeline[] Pipes)> ultSets = new();
     /// <summary>Index returned by <see cref="AddUltimate"/> to draw this frame, or -1 for none.</summary>
-    public int ActiveUltimate = -1;
+    int activeUltimate = -1; public int ActiveUltimate { get => activeUltimate; set => activeUltimate = value; }
     /// <summary>Debug (BATTLESHIP_SKIP, bit mask): bits 0-15 skip ultimate layers, 60 bloom, 61 particles, 62 models, 63 backdrop.</summary>
     static readonly ulong SkipMask = ulong.TryParse(Environment.GetEnvironmentVariable("BATTLESHIP_SKIP"), out var sm) ? sm : 0UL;
     /// <summary>Layers of the active ultimate that have something to show this frame (bit i = layer i); the game clears the bits of layers whose strength is zero.</summary>
-    public ulong LayerMask = ulong.MaxValue;
+    ulong layerMask = ulong.MaxValue; public ulong LayerMask { get => layerMask; set => layerMask = value; }
     static bool Skip(int bit) => (SkipMask >> bit & 1UL) != 0;
     /// <summary>Set to a file path to dump the next presented frame as raw BGRA (works while the screen is locked).</summary>
-    public string? SnapshotPath; Buffer snapBuf; DeviceMemory snapMem; ulong snapSize; void* snapPtr;
+    string? snapshotPath; public string? SnapshotPath { get => snapshotPath; set => snapshotPath = value; } Buffer snapBuf; DeviceMemory snapMem; ulong snapSize; void* snapPtr;
     /// <summary>Ultimate set drawn first in place of the ocean (planet / space backdrop), or -1.</summary>
-    public int ActiveBackdrop = -1;
+    int activeBackdrop = -1; public int ActiveBackdrop { get => activeBackdrop; set => activeBackdrop = value; }
     /// <summary>Icon capture: skips the ocean and clears to chroma-key green so a model can be cut out of a screenshot.</summary>
-    public bool IconMode;
+    bool iconMode; public bool IconMode { get => iconMode; set => iconMode = value; }
     ShaderModule? ultVertex;
 
     /// <summary>Registers an ultimate as a list of SPIR-V layer modules; returns its id.</summary>
@@ -360,7 +361,7 @@ public sealed unsafe partial class Renderer : IDisposable
         sceneExtent = new Extent2D(Math.Max(1u, (uint)(extent.Width * scale)), Math.Max(1u, (uint)(extent.Height * scale)));
         var gg = g; gg.Misc = new System.Numerics.Vector4(g.Misc.X, sceneExtent.Width, sceneExtent.Height, 0);
         gg.Post = new System.Numerics.Vector4(BloomEnabled ? 1f : 0f, scale, MathF.Max(1f, MathF.Floor(sceneExtent.Width / 4f)), MathF.Max(1f, MathF.Floor(sceneExtent.Height / 4f)));
-        SetOceanConstants(ref gg, g.Misc.X);
+        SetOceanConstants(ref gg, g.Misc.X); if (UseBakedSea(ActiveBackdrop >= 0)) SetBakedConstants(ref gg, g.Misc.X);
         { var shp = (System.Numerics.Vector4*)((byte*)&gg + 9 * 16); for (int i = 0; i < 16; i++) shp[i] = Shadows[i]; }
         *(SceneGlobals*)uboPtr[frame] = gg;
         int vcount = Math.Min(verts.Length / 9, MaxVerts);
@@ -383,7 +384,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var dvp = new Viewport(0, 0, extent.Width, extent.Height, 0, 1); var dsc = new Rect2D(default, extent);
         bool haveBackdrop = ActiveBackdrop >= 0 && ActiveBackdrop < ultSets.Count;
         bool oceanC = ComputeOcean && !IconMode && !haveBackdrop, backdropC = ComputeBackdrop && !IconMode && haveBackdrop;
-        if (oceanC) RecordOceanCompute(cmd, oCompP); else if (backdropC) RecordOceanCompute(cmd, bCompP);
+        if (oceanC) { if (UseBakedSea(false)) RecordOceanCompute(cmd, bkP, bkSet[frame], bkLayout); else RecordOceanCompute(cmd, oCompP); } else if (backdropC) RecordOceanCompute(cmd, bCompP);
         var rbi = new RenderPassBeginInfo { SType = StructureType.RenderPassBeginInfo, RenderPass = bloom ? scenePass : pass, Framebuffer = bloom ? sceneFb : fbs[idx], RenderArea = new Rect2D(default, sceneExtent), ClearValueCount = 2, PClearValues = clears };
         vk.CmdBeginRenderPass(cmd, &rbi, SubpassContents.Inline);
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, oceanC ? oBlitP : backdropC ? bBlitP : oceanPipeline);

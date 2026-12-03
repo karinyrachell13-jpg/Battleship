@@ -1,4 +1,4 @@
-using YotsubaShader.Language;
+﻿using YotsubaShader.Language;
 using YotsubaShader.SpirvSyntax;
 using YotsubaShader.SpirvSyntax.Types;
 using YotsubaShader.SpirvSyntax.Resources;
@@ -107,6 +107,96 @@ public class Ocean
         return h;
     }
 
+    // ── The strike's effect on the sea (analytic physics, active only during the strike's sea phase) ──
+    // Incoming: the compressed air under the warhead presses a shallow dimple into the water along its ground track, ringed by capillary ripples.
+    // Impact:   an expanding blast cavity with a raised rim that collapses, three dispersive gravity-wave packets (long waves outrun short ones and
+    //           decay with distance), and a thin overpressure crest with a trough behind it racing out ahead of the waves. Returns (height, d/dx, d/dz).
+    vec3 Impact(vec2 p)
+    {
+        float tau = G.Cin2.W;
+        vec2 c = vec2(G.Ult2.X, G.Ult2.Y);
+        float h = 0.0f;
+        float dr = 0.0f;
+        if (tau < 0.0f)
+        {
+            c = vec2(G.Cin2.X, G.Cin2.Z);
+            float alt = FMax(G.Cin2.Y, 1.0f);
+            float amp = 0.9f * Exp(-alt * 0.022f);
+            float sg = 5.0f + alt * 0.07f;
+            vec2 d0 = p - c;
+            float r0 = Length(d0) + 0.0001f;
+            float g0 = Exp(-(r0 * r0) / (sg * sg));
+            float ph0 = r0 * 1.7f - G.Misc.X * 14.0f;
+            float e0 = Exp(-r0 / (sg * 2.0f));
+            h = -amp * g0 + 0.22f * amp * Cos(ph0) * e0;
+            dr = amp * 2.0f * r0 / (sg * sg) * g0 + 0.22f * amp * e0 * (-1.7f * Sin(ph0) - Cos(ph0) / (sg * 2.0f));
+            return vec3(h, dr * d0.X / r0, dr * d0.Y / r0);
+        }
+        vec2 d = p - c;
+        float r = Length(d) + 0.0001f;
+        float rc = 8.0f + 12.0f * (1.0f - Exp(-2.2f * tau));
+        float dep = 6.0f * (1.0f - Exp(-7.0f * tau)) * Exp(-0.8f * tau);
+        float gc = Exp(-(r / rc) * (r / rc));
+        h += -dep * gc;
+        dr += dep * 2.0f * r / (rc * rc) * gc;
+        float wr = rc * 0.35f;
+        float q = (r - rc * 1.3f) / wr;
+        float gr = Exp(-q * q);
+        h += 0.45f * dep * gr;
+        dr += 0.45f * dep * gr * (-2.0f * q / wr);
+        float rise = (1.0f - Exp(-4.0f * tau)) * Exp(-0.22f * tau) / Sqrt(1.0f + 0.06f * r);
+        float wd = 9.0f + 5.0f * tau;
+        float s1 = r - 24.0f * tau;
+        float e1 = Exp(-(s1 / wd) * (s1 / wd));
+        float k1 = 6.2832f / 16.0f;
+        h += 1.9f * rise * Cos(k1 * s1) * e1;
+        dr += 1.9f * rise * e1 * (-k1 * Sin(k1 * s1) - 2.0f * s1 / (wd * wd) * Cos(k1 * s1));
+        float s2 = r - 15.0f * tau;
+        float e2 = Exp(-(s2 / wd) * (s2 / wd));
+        float k2 = 6.2832f / 9.0f;
+        h += 1.2f * rise * Cos(k2 * s2) * e2;
+        dr += 1.2f * rise * e2 * (-k2 * Sin(k2 * s2) - 2.0f * s2 / (wd * wd) * Cos(k2 * s2));
+        float s3 = r - 9.0f * tau;
+        float e3 = Exp(-(s3 / wd) * (s3 / wd));
+        float k3 = 6.2832f / 5.0f;
+        h += 0.7f * rise * Cos(k3 * s3) * e3;
+        dr += 0.7f * rise * e3 * (-k3 * Sin(k3 * s3) - 2.0f * s3 / (wd * wd) * Cos(k3 * s3));
+        float rs = 100.0f * (1.0f - Exp(-1.3f * tau));
+        float fade = Exp(-0.7f * tau);
+        float u = (r - rs) / 2.4f;
+        float sh = Exp(-u * u);
+        h += 1.4f * fade * sh;
+        dr += 1.4f * fade * sh * (-2.0f * u / 2.4f);
+        float u2 = (r - rs + 6.0f) / 5.0f;
+        float tr = Exp(-u2 * u2);
+        h += -0.5f * fade * tr;
+        dr += -0.5f * fade * tr * (-2.0f * u2 / 5.0f);
+        return vec3(h, dr * d.X / r, dr * d.Y / r);
+    }
+
+    // Whitewater: the overpressure front, the cavity rim and a thin sheet churned behind the front
+    float ImpactFoam(vec2 p)
+    {
+        float tau = G.Cin2.W;
+        if (tau < 0.0f) { return 0.0f; }
+        float r = Length(p - vec2(G.Ult2.X, G.Ult2.Y));
+        float rc = 8.0f + 12.0f * (1.0f - Exp(-2.2f * tau));
+        float rs = 100.0f * (1.0f - Exp(-1.3f * tau));
+        float a = (r - rs) / 5.0f;
+        float b = (r - rc * 1.3f) / (rc * 0.5f);
+        float f = Exp(-a * a) * Exp(-0.5f * tau) + 0.9f * Exp(-b * b) * Exp(-0.3f * tau) + 0.2f * SmoothStep(rs + 2.0f, rs - 14.0f, r) * Exp(-0.9f * tau);
+        return FClamp(f, 0.0f, 1.0f);
+    }
+
+    // The fireball lights the sea around ground zero (reflected as a warm glow)
+    float ImpactGlow(vec2 p)
+    {
+        float tau = G.Cin2.W;
+        if (tau < 0.0f) { return 0.0f; }
+        float r = Length(p - vec2(G.Ult2.X, G.Ult2.Y));
+        return Exp(-0.7f * tau) * (1.0f - Exp(-9.0f * tau)) * 2.2f / (1.0f + (r / 16.0f) * (r / 16.0f));
+    }
+
     vec3 Aces(vec3 x)
     {
         return FClamp((x * (x * 2.51f + vec3(0.03f))) / (x * (x * 2.43f + vec3(0.59f)) + vec3(0.14f)), 0.0f, 1.0f);
@@ -153,6 +243,14 @@ public class Ocean
         float lod = 1.0f - SmoothStep(25.0f, 160.0f, dist);
 
         vec3 hd = HeightD(p, lod);
+        float foamImp = 0.0f;
+        float glowImp = 0.0f;
+        if (G.Cin3.W > 0.5f)
+        {
+            hd = hd + Impact(p);
+            foamImp = ImpactFoam(p);
+            glowImp = ImpactGlow(p);
+        }
         float h0 = hd.X;
         vec3 n = Normalize(vec3(-hd.Y, 1.0f, -hd.Z));
         n = Normalize(FMix(n, vec3(0.0f, 1.0f, 0.0f), 1.0f - lod * 0.6f));
@@ -191,6 +289,8 @@ public class Ocean
         float fn = Noise(vec2(p.X * 1.6f + t * 0.5f, p.Y * 5.0f)) * 0.6f + Noise(p * 6.0f - vec2(t * 0.4f, 0.0f)) * 0.4f;
         float foam = SmoothStep(1.12f, 1.4f, crest + (fn - 0.5f) * 0.45f) * lod;
         col = FMix(col, vec3(0.80f, 0.88f, 0.90f) * (0.55f + diff * 0.5f), foam * 0.6f);
+        col = FMix(col, vec3(0.92f, 0.96f, 0.98f) * (0.6f + diff * 0.5f), foamImp * 0.85f);
+        col += vec3(1.0f, 0.5f, 0.18f) * glowImp * (0.35f + fres);
 
         // aerial perspective into a hazy horizon
         vec3 horizon = vec3(0.62f, 0.76f, 0.88f);

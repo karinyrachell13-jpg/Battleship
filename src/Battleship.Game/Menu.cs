@@ -26,24 +26,24 @@ public sealed class Menu
         {
             case MenuScreen.Title:
                 y = H * 0.46f; gap = 54 * u;
-                l.Add(new("JUGAR", MenuAction.None, new(cx, y), new(bw, bh), Op: Op.Screen, Arg: (int)MenuScreen.Levels));
-                l.Add(new("ARMAMENTO", MenuAction.None, new(cx, y + gap), new(bw, bh), Op: Op.Screen, Arg: (int)MenuScreen.Armory));
-                l.Add(new("AJUSTES", MenuAction.OpenSettings, new(cx, y + gap * 2), new(bw, bh)));
-                l.Add(new("SALIR", MenuAction.Quit, new(cx, y + gap * 3), new(bw, bh))); break;
+                l.Add(new(Loc.T("JUGAR"), MenuAction.None, new(cx, y), new(bw, bh), Op: Op.Screen, Arg: (int)MenuScreen.Levels));
+                l.Add(new(Loc.T("ARMAMENTO"), MenuAction.None, new(cx, y + gap), new(bw, bh), Op: Op.Screen, Arg: (int)MenuScreen.Armory));
+                l.Add(new(Loc.T("AJUSTES"), MenuAction.OpenSettings, new(cx, y + gap * 2), new(bw, bh)));
+                l.Add(new(Loc.T("SALIR"), MenuAction.Quit, new(cx, y + gap * 3), new(bw, bh))); break;
             case MenuScreen.Pause:
                 y = H * 0.40f;
-                l.Add(new("REANUDAR", MenuAction.Resume, new(cx, y), new(bw, bh))); l.Add(new("REINICIAR", MenuAction.Restart, new(cx, y + gap), new(bw, bh)));
-                l.Add(new("AJUSTES", MenuAction.OpenSettings, new(cx, y + gap * 2), new(bw, bh))); l.Add(new("MENU PRINCIPAL", MenuAction.ToMenu, new(cx, y + gap * 3), new(bw, bh))); break;
+                l.Add(new(Loc.T("REANUDAR"), MenuAction.Resume, new(cx, y), new(bw, bh))); l.Add(new(Loc.T("REINICIAR"), MenuAction.Restart, new(cx, y + gap), new(bw, bh)));
+                l.Add(new(Loc.T("AJUSTES"), MenuAction.OpenSettings, new(cx, y + gap * 2), new(bw, bh))); l.Add(new(Loc.T("MENU PRINCIPAL"), MenuAction.ToMenu, new(cx, y + gap * 3), new(bw, bh))); break;
             case MenuScreen.Levels:
             {
                 float cw = 112 * u, ch = 74 * u, g = 12 * u, x0 = cx - (5 * cw + 4 * g) * 0.5f + cw * 0.5f, y0 = H * 0.335f;
                 for (int i = 0; i < Profile.Levels; i++)
                     l.Add(new((i + 1).ToString(), MenuAction.None, new(x0 + (i % 5) * (cw + g), y0 + (i / 5) * (ch + g)), new(cw * 0.5f, ch * 0.5f), Kind.Level, Op.Level, i + 1, i + 1 > Profile.Unlocked));
-                l.Add(new("ATRAS", MenuAction.Back, new(cx, H * 0.935f), new(bw * 0.8f, bh * 0.8f), Op: Op.Screen, Arg: (int)MenuScreen.Title)); break;
+                l.Add(new(Loc.T("ATRAS"), MenuAction.Back, new(cx, H * 0.935f), new(bw * 0.8f, bh * 0.8f), Op: Op.Screen, Arg: (int)MenuScreen.Title)); break;
             }
             case MenuScreen.Armory:
             {
-                string[] names = ["TORPEDOS", "MISILES", "AVIONES"];
+                string[] names = [Loc.T("TORPEDOS"), Loc.T("MISILES"), Loc.T("AVIONES")];
                 for (int t = 0; t < 3; t++) l.Add(new(names[t], MenuAction.None, new(cx + (t - 1) * 142 * u, H * 0.205f), new(66 * u, 16 * u), Kind.Tab, Op.Tab, t));
                 var (cw, ch, gx, gy, x0, y0, vis) = ArmoryGrid();
                 for (int r = 0; r < vis; r++)
@@ -52,15 +52,15 @@ public sealed class Menu
                         int i = (scroll + r) * 3 + c; if (i >= Armory.PerKind) continue;
                         var center = new Vector2(x0 + c * (cw + gx), y0 + r * (ch + gy)); bool owned = Profile.Owned[tab][i], eq = Profile.Equipped[tab] == i;
                         var d = Armory.Catalog[tab][i];
-                        l.Add(new(eq ? "EQUIPADO" : owned ? "EQUIPAR" : $"COMPRAR $ {d.Price}", MenuAction.None, center + new Vector2(0, ch * 0.5f - 15 * u), new(cw * 0.5f - 8 * u, 12 * u), Kind.Buy, Op.Buy, i, eq));
+                        l.Add(new(eq ? Loc.T("EQUIPADO") : owned ? Loc.T("EQUIPAR") : Loc.T("COMPRAR $ {0}", d.Price), MenuAction.None, center + new Vector2(0, ch * 0.5f - 15 * u), new(cw * 0.5f - 8 * u, 12 * u), Kind.Buy, Op.Buy, i, eq));
                     }
                 int rows = (Armory.PerKind + 2) / 3;
-                l.Add(new("SUBIR", MenuAction.None, new(cx + 70 * u, H * 0.94f), new(44 * u, 16 * u), Kind.Plain, Op.Scroll, -1, scroll <= 0));
-                l.Add(new("BAJAR", MenuAction.None, new(cx + 170 * u, H * 0.94f), new(44 * u, 16 * u), Kind.Plain, Op.Scroll, 1, scroll >= rows - vis));
-                l.Add(new("ATRAS", MenuAction.Back, new(cx - 250 * u, H * 0.94f), new(80 * u, 16 * u), Op: Op.Screen, Arg: (int)MenuScreen.Title)); break;
+                l.Add(new(Loc.T("SUBIR"), MenuAction.None, new(cx + 70 * u, H * 0.94f), new(44 * u, 16 * u), Kind.Plain, Op.Scroll, -1, scroll <= 0));
+                l.Add(new(Loc.T("BAJAR"), MenuAction.None, new(cx + 170 * u, H * 0.94f), new(44 * u, 16 * u), Kind.Plain, Op.Scroll, 1, scroll >= rows - vis));
+                l.Add(new(Loc.T("ATRAS"), MenuAction.Back, new(cx - 250 * u, H * 0.94f), new(80 * u, 16 * u), Op: Op.Screen, Arg: (int)MenuScreen.Title)); break;
             }
             default:
-                l.Add(new("ATRAS", MenuAction.Back, new(cx, H * 0.83f), new(bw, bh))); break;
+                l.Add(new(Loc.T("ATRAS"), MenuAction.Back, new(cx, H * 0.83f), new(bw, bh))); break;
         }
         return l;
     }
@@ -76,8 +76,9 @@ public sealed class Menu
 
     // settings widgets
     Vector2 SliderC => new(W * 0.5f + 40 * u, H * 0.40f); float SliderHalf => 130 * u;
-    Vector2 QualityC => new(W * 0.5f, H * 0.53f);
-    Vector2 ToggleC => new(W * 0.5f, H * 0.66f);
+    Vector2 QualityC => new(W * 0.5f, H * 0.505f);
+    Vector2 ToggleC => new(W * 0.5f, H * 0.615f);
+    Vector2 LangC => new(W * 0.5f, H * 0.725f);
 
     public void OpenPause() { Open = true; Screen = MenuScreen.Pause; }
     public void OpenLevels() { Open = true; Screen = MenuScreen.Levels; }
@@ -98,6 +99,7 @@ public sealed class Menu
                     if (MathF.Abs(p.X - SliderC.X) <= SliderHalf + 12 * u && MathF.Abs(p.Y - SliderC.Y) <= 22 * u) { sliding = true; Volume = Math.Clamp((p.X - (SliderC.X - SliderHalf)) / (SliderHalf * 2), 0, 1); }
                     else if (MathF.Abs(p.X - QualityC.X) <= 150 * u && MathF.Abs(p.Y - QualityC.Y) <= 24 * u) { Quality.Cycle(); Bloom = Quality.DefaultBloom; }
                     else if (MathF.Abs(p.X - ToggleC.X) <= 150 * u && MathF.Abs(p.Y - ToggleC.Y) <= 24 * u) Bloom = !Bloom;
+                    else if (MathF.Abs(p.X - LangC.X) <= 150 * u && MathF.Abs(p.Y - LangC.Y) <= 24 * u) Loc.Toggle();
                 }
             }
             else if (e.Kind == PointerKind.Move && e.Id == downId && Screen == MenuScreen.Armory && MathF.Abs(p.Y - dragY) > 34 * u)
@@ -137,9 +139,9 @@ public sealed class Menu
             case Op.Buy:
             {
                 sel = b.Arg; var d = Armory.Catalog[tab][sel];
-                if (Profile.Owned[tab][sel]) { Profile.Equip(d); toast = "EQUIPADO"; toastT = 1.6f; return MenuAction.Bought; }
-                if (Profile.Buy(d)) { toast = "COMPRADO"; toastT = 1.6f; return MenuAction.Bought; }
-                toast = "DINERO INSUFICIENTE"; toastT = 1.8f; return MenuAction.Denied;
+                if (Profile.Owned[tab][sel]) { Profile.Equip(d); toast = Loc.T("EQUIPADO"); toastT = 1.6f; return MenuAction.Bought; }
+                if (Profile.Buy(d)) { toast = Loc.T("COMPRADO"); toastT = 1.6f; return MenuAction.Bought; }
+                toast = Loc.T("DINERO INSUFICIENTE"); toastT = 1.8f; return MenuAction.Denied;
             }
         }
         return b.Action;
@@ -157,9 +159,9 @@ public sealed class Menu
             float ty = H * 0.24f;
             BitmapFont.DrawShadow(o, "BATTLESHIP", W * 0.5f, ty, 10 * u, new(1f, 1f, 1f), 1f);
             Hud.Add(o, W * 0.5f, ty + 46 * u, 190 * u, 1.5f * u, 2, 0, gold, 0.9f, 0);
-            BitmapFont.DrawShadow(o, "COMANDA TU FLOTA", W * 0.5f, ty + 66 * u, 3.4f * u, gold, 0.9f);
+            BitmapFont.DrawShadow(o, Loc.T("COMANDA TU FLOTA"), W * 0.5f, ty + 66 * u, 3.4f * u, gold, 0.9f);
         }
-        else BitmapFont.DrawShadow(o, Screen switch { MenuScreen.Pause => "PAUSA", MenuScreen.Levels => "SELECCIONA NIVEL", MenuScreen.Armory => "ARMAMENTO", _ => "AJUSTES" }, W * 0.5f, H * (Screen == MenuScreen.Armory ? 0.1f : Screen == MenuScreen.Levels ? 0.14f : 0.2f), (Screen is MenuScreen.Levels or MenuScreen.Armory ? 5f : 8f) * u, new(1, 1, 1), 1f);
+        else BitmapFont.DrawShadow(o, Screen switch { MenuScreen.Pause => Loc.T("PAUSA"), MenuScreen.Levels => Loc.T("SELECCIONA NIVEL"), MenuScreen.Armory => Loc.T("ARMAMENTO"), _ => Loc.T("AJUSTES") }, W * 0.5f, H * (Screen == MenuScreen.Armory ? 0.1f : Screen == MenuScreen.Levels ? 0.14f : 0.2f), (Screen is MenuScreen.Levels or MenuScreen.Armory ? 5f : 8f) * u, new(1, 1, 1), 1f);
         if (Screen is MenuScreen.Title or MenuScreen.Levels or MenuScreen.Armory)
         {
             string money = $"$ {Profile.Money}"; float mp = 3.6f * u;
@@ -169,22 +171,24 @@ public sealed class Menu
 
         if (Screen == MenuScreen.Settings)
         {
-            BitmapFont.DrawShadow(o, "VOLUMEN", W * 0.5f - 190 * u, SliderC.Y, 3.6f * u, new(1, 1, 1), 0.95f);
+            BitmapFont.DrawShadow(o, Loc.T("VOLUMEN"), W * 0.5f - 190 * u, SliderC.Y, 3.6f * u, new(1, 1, 1), 0.95f);
             Hud.Add(o, SliderC.X, SliderC.Y, SliderHalf + 3 * u, 7 * u, 2, 0, new(0, 0, 0), 0.5f, 7 * u);
             Hud.Add(o, SliderC.X, SliderC.Y, SliderHalf, 5 * u, 4, Volume, cyan, 0.95f, 5 * u);
             var k = new Vector2(SliderC.X - SliderHalf + Volume * SliderHalf * 2, SliderC.Y);
             Hud.Add(o, k.X, k.Y, 13 * u, 13 * u, 0, 0, cyan, 0.2f); Hud.Add(o, k.X, k.Y, 9 * u, 9 * u, 0, 0, new(1, 1, 1), 1f);
             BitmapFont.DrawShadow(o, ((int)MathF.Round(Volume * 100)) + "%", SliderC.X + SliderHalf + 44 * u, SliderC.Y, 3.2f * u, new(1, 1, 1), 0.8f);
             Hud.Add(o, QualityC.X, QualityC.Y, 150 * u, 22 * u, 2, 0, new(0.04f, 0.1f, 0.18f), 0.8f, 10 * u);
-            BitmapFont.DrawShadow(o, "CALIDAD: " + Quality.Label, QualityC.X, QualityC.Y, 3.4f * u, gold, 1f);
+            BitmapFont.DrawShadow(o, Loc.T("CALIDAD: {0}", Loc.T(Quality.Label)), QualityC.X, QualityC.Y, 3.4f * u, gold, 1f);
             Hud.Add(o, ToggleC.X, ToggleC.Y, 150 * u, 22 * u, 2, 0, new(0.04f, 0.1f, 0.18f), 0.8f, 10 * u);
             Hud.Add(o, ToggleC.X, ToggleC.Y, 150 * u, 22 * u, 2, 0, Bloom ? cyan : new(0.4f, 0.4f, 0.45f), 0.0f, 10 * u);
-            BitmapFont.DrawShadow(o, "BLOOM: " + (Bloom ? "SI" : "NO"), ToggleC.X, ToggleC.Y, 3.4f * u, Bloom ? cyan : new(0.7f, 0.7f, 0.75f), 1f);
+            BitmapFont.DrawShadow(o, Loc.T("BLOOM: {0}", Loc.T(Bloom ? "SI" : "NO")), ToggleC.X, ToggleC.Y, 3.4f * u, Bloom ? cyan : new(0.7f, 0.7f, 0.75f), 1f);
+            Hud.Add(o, LangC.X, LangC.Y, 150 * u, 22 * u, 2, 0, new(0.04f, 0.1f, 0.18f), 0.8f, 10 * u);
+            BitmapFont.DrawShadow(o, Loc.T("IDIOMA: {0}", Loc.Label), LangC.X, LangC.Y, 3.4f * u, new(0.4f, 0.9f, 1f), 1f);
         }
 
         var btns = Layout();
         if (Screen == MenuScreen.Armory) DrawArmoryCards(o, time, gold);
-        if (toastT > 0f) BitmapFont.DrawShadow(o, toast, W * 0.5f, H * 0.955f, 3.4f * u, toast.StartsWith("DINERO") ? new(1f, 0.4f, 0.4f) : new(0.5f, 1f, 0.55f), MathF.Min(1f, toastT * 2f));
+        if (toastT > 0f) BitmapFont.DrawShadow(o, toast, W * 0.5f, H * 0.955f, 3.4f * u, toast == Loc.T("DINERO INSUFICIENTE") ? new(1f, 0.4f, 0.4f) : new(0.5f, 1f, 0.55f), MathF.Min(1f, toastT * 2f));
         for (int i = 0; i < btns.Count; i++)
         {
             var b = btns[i]; bool pressed = i == downBtn && !b.Disabled, hot = (i == hover || pressed) && !b.Disabled;
@@ -215,7 +219,7 @@ public sealed class Menu
         Hud.Add(o, b.C.X, b.C.Y, b.Half.X, b.Half.Y, 2, 0, edge * (hot ? 0.95f : cur ? 0.85f : 0.55f), 0.95f, 10 * u);
         Hud.Add(o, b.C.X, b.C.Y, b.Half.X - 2.2f * u, b.Half.Y - 2.2f * u, 2, 0, pressed ? new(0.1f, 0.25f, 0.38f) : new(0.03f, 0.08f, 0.15f), 0.94f, 8 * u);
         BitmapFont.DrawShadow(o, b.Label, b.C.X, b.C.Y - 10 * u, 6f * u, locked ? new(0.45f, 0.5f, 0.55f) : hot ? gold : new(1, 1, 1), 1f);
-        string sub = locked ? "BLOQUEADO" : Profile.BestScore[b.Arg] > 0 ? "REC " + Profile.BestScore[b.Arg] : (b.Arg + 1) + " OLEADAS";
+        string sub = locked ? Loc.T("BLOQUEADO") : Profile.BestScore[b.Arg] > 0 ? Loc.T("REC {0}", Profile.BestScore[b.Arg]) : Loc.T("{0} OLEADAS", b.Arg + 1);
         BitmapFont.DrawShadow(o, sub, b.C.X, b.C.Y + 22 * u, 1.6f * u, locked ? new(0.4f, 0.45f, 0.5f) : new(0.7f, 0.85f, 0.95f), 0.9f);
     }
 
@@ -244,18 +248,18 @@ public sealed class Menu
                 Hud.Add(o, ix, iy, 20 * u, 20 * u, 5, tab + 1, t * (owned ? 1f : 0.85f), owned ? 1f : 0.8f);
                 // title, rank pips, lore
                 float tx = cx - hw + 66 * u;
-                BitmapFont.Draw(o, d.Name.ToUpperInvariant(), tx, cy - hh + 16 * u, 3f * u, t, 1f, BitmapFont.Align.Left);
-                BitmapFont.Draw(o, $"{KindTitle[tab]} RANGO {i + 1}", tx, cy - hh + 33 * u, 1.5f * u, new(0.65f, 0.78f, 0.9f), 0.9f, BitmapFont.Align.Left);
+                BitmapFont.Draw(o, Loc.Name(tab, i, d.Name).ToUpperInvariant(), tx, cy - hh + 16 * u, 3f * u, t, 1f, BitmapFont.Align.Left);
+                BitmapFont.Draw(o, Loc.T("{0} RANGO {1}", Loc.T(KindTitle[tab]), i + 1), tx, cy - hh + 33 * u, 1.5f * u, new(0.65f, 0.78f, 0.9f), 0.9f, BitmapFont.Align.Left);
                 for (int pip = 0; pip < 5; pip++) Hud.Add(o, tx + 5 * u + pip * 9 * u, cy - hh + 49 * u, 3 * u, 3 * u, 0, 0, pip <= i / 4 ? t : new(0.2f, 0.28f, 0.36f), 0.95f);
                 float lx = cx - hw + 10 * u, lw = hw * 2 - 20 * u; int ly = 0;
-                foreach (var line in Wrap(Armory.Lore[tab][i], lw, 1.45f * u)) { BitmapFont.Draw(o, line, lx, cy - hh + 70 * u + ly++ * 12 * u, 1.45f * u, new(0.85f, 0.9f, 0.95f), 0.9f, BitmapFont.Align.Left); }
+                foreach (var line in Wrap(Loc.Lore(tab, i, Armory.Lore[tab][i]), lw, 1.45f * u)) { BitmapFont.Draw(o, line, lx, cy - hh + 70 * u + ly++ * 12 * u, 1.45f * u, new(0.85f, 0.9f, 0.95f), 0.9f, BitmapFont.Align.Left); }
                 // stat bars with numbers
                 float baseDmg = Armory.BaseDamage[tab], dmg = baseDmg * d.DamageMul, cd = Armory.BaseCooldown[tab] * d.CooldownMul;
                 float maxDmg = baseDmg * cat[^1].DamageMul, minCd = Armory.BaseCooldown[tab] * cat[^1].CooldownMul, baseCd = Armory.BaseCooldown[tab];
                 float sx = cx - hw + 10 * u, sy = cy + 14 * u, bw = hw * 2 - 20 * u - 74 * u - 44 * u;
-                StatBar(o, "DANO", sx, sy, bw, dmg / maxDmg, $"{dmg:0}", new(1f, 0.45f, 0.35f));
-                StatBar(o, "RECARGA", sx, sy + 13 * u, bw, 1f - (cd - minCd) / (baseCd - minCd + 1e-3f) * 0.85f, $"{cd:0.0}S", new(0.4f, 0.9f, 1f));
-                StatBar(o, tab == 0 ? "TORPEDOS" : tab == 1 ? "MISILES" : "BOMBAS", sx, sy + 26 * u, bw, d.Count / (float)cat[^1].Count, $"{d.Count}", new(1f, 0.85f, 0.4f));
+                StatBar(o, Loc.T("DANO"), sx, sy, bw, dmg / maxDmg, $"{dmg:0}", new(1f, 0.45f, 0.35f));
+                StatBar(o, Loc.T("RECARGA"), sx, sy + 13 * u, bw, 1f - (cd - minCd) / (baseCd - minCd + 1e-3f) * 0.85f, $"{cd:0.0}S", new(0.4f, 0.9f, 1f));
+                StatBar(o, Loc.T(tab == 0 ? "TORPEDOS" : tab == 1 ? "MISILES" : "BOMBAS"), sx, sy + 26 * u, bw, d.Count / (float)cat[^1].Count, $"{d.Count}", new(1f, 0.85f, 0.4f));
             }
         string pageText = $"{scroll * 3 + 1}-{Math.Min(Armory.PerKind, (scroll + vis) * 3)} / {Armory.PerKind}";
         BitmapFont.DrawShadow(o, pageText, W * 0.5f - 80 * u, H * 0.94f, 2.6f * u, new(0.7f, 0.85f, 0.95f), 0.9f);

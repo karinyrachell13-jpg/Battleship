@@ -52,7 +52,7 @@ public sealed class World
         if (!force) { if (!IcbmReady) return false; if (Auths >= AuthNeeded) Auths -= AuthNeeded; else MissileKills -= KillsNeeded; }
         var tg = EnemyFlagship is { Dead: false } ? EnemyFlagship.Pos : Nearest(Player, 400f)?.Pos ?? Player.Pos + new Vector2(0, 90f);
         Icbm = new IcbmRun { Target = tg }; IcbmLaunches++;
-        Banner = "MISIL INTERCONTINENTAL"; BannerTime = 2f;
+        Banner = Loc.T("MISIL INTERCONTINENTAL"); BannerTime = 2f;
         return true;
     }
     public float Time;
@@ -271,8 +271,8 @@ public sealed class World
             if (Player.Dead) Defeat = true;
             else if (EnemyFlagship != null && EnemyFlagship.Dead)
             {
-                if (Wave >= MaxWaves) { Victory = true; Score += 1000; Earn(400 * Level); Banner = "VICTORIA"; BannerTime = 3f; }
-                else if (!WaveClearing) { WaveClearing = true; WaveTimer = 4f; Banner = "OLEADA SUPERADA"; BannerTime = 3f; }
+                if (Wave >= MaxWaves) { Victory = true; Score += 1000; Earn(400 * Level); Banner = Loc.T("VICTORIA"); BannerTime = 3f; }
+                else if (!WaveClearing) { WaveClearing = true; WaveTimer = 4f; Banner = Loc.T("OLEADA SUPERADA"); BannerTime = 3f; }
             }
         }
     }
@@ -297,11 +297,11 @@ public sealed class World
             {
                 switch (c.Kind)
                 {
-                    case 0: RestoreFleet(); Banner = "FLOTA REPARADA"; break;
-                    case 1: Player.Shield++; Banner = "ANTIMISILES"; break;
-                    case 2: Player.ArmorTime = ArmorSeconds; Banner = "BLINDAJE -30% DANO"; break;
-                    case 3: Player.Loadout.ReadyAll(); Banner = "MUNICION LISTA"; break;
-                    case 5: Auths++; Banner = Auths >= AuthNeeded ? "ICBM AUTORIZADO" : $"AUTORIZACION DE MISIL {Auths}/{AuthNeeded}"; break;
+                    case 0: RestoreFleet(); Banner = Loc.T("FLOTA REPARADA"); break;
+                    case 1: Player.Shield++; Banner = Loc.T("ANTIMISILES"); break;
+                    case 2: Player.ArmorTime = ArmorSeconds; Banner = Loc.T("BLINDAJE -30% DANO"); break;
+                    case 3: Player.Loadout.ReadyAll(); Banner = Loc.T("MUNICION LISTA"); break;
+                    case 5: Auths++; Banner = Auths >= AuthNeeded ? Loc.T("ICBM AUTORIZADO") : Loc.T("AUTORIZACION DE MISIL {0}/{1}", Auths, AuthNeeded); break;
                     default: Earn(120 * Level); Banner = $"+{120 * Level} $"; break;
                 }
                 BannerTime = 1.6f; PickupCount++; Score += 25; Crates.RemoveAt(i);
@@ -331,7 +331,7 @@ public sealed class World
         }
         foreach (var s in group) { s.Loadout.Scale(2.0f / (1f + 0.08f * (Wave - 1) + 0.02f * (Level - 1))); s.AiFireTimer = 2f + (float)Rng.NextDouble() * 3f; }
         ScatterTreasures();
-        Banner = $"OLEADA {Wave}"; BannerTime = 3f;
+        Banner = Loc.T("OLEADA {0}", Wave); BannerTime = 3f;
     }
 
     /// <summary>Three treasures per wave (repair, anti-missile, armour) hidden across the map, plus a cash chest from level 3.</summary>

@@ -170,7 +170,7 @@ public sealed class Hud
         Add(o, p.X, p.Y - r * 0.5f, r * 0.08f, r * 0.12f, 2, 0, new Vector3(1f, 0.3f, 0.2f), 0.98f, r * 0.08f);
         Add(o, p.X, p.Y + r * 0.42f, r * 0.34f, r * 0.07f, 2, 0, ic, 0.98f, r * 0.03f);
         Add(o, p.X, p.Y, r * 0.88f, r * 0.88f, 3, 1f - ch, new(0, 0, 0), 0.6f);
-        string t = ready ? "LISTO" : w.Auths >= 0 ? $"{w.Auths}/{World.AuthNeeded}  {w.MissileKills}/{World.KillsNeeded}" : "";
+        string t = ready ? Loc.T("LISTO") : w.Auths >= 0 ? $"{w.Auths}/{World.AuthNeeded}  {w.MissileKills}/{World.KillsNeeded}" : "";
         BitmapFont.DrawShadow(o, t, p.X, p.Y + r + 13 * u, 1.9f * u, ready ? new(1f, 0.6f, 0.45f) : new(1f, 0.85f, 0.7f), 0.95f);
         BitmapFont.DrawShadow(o, "ICBM", p.X, p.Y - r - 11 * u, 2f * u, new(1f, 0.9f, 0.8f), 0.9f);
     }
@@ -182,11 +182,11 @@ public sealed class Hud
         if (f.Letterbox < 0.5f) return;
         float pa = 2.6f * u; var col = new Vector3(1f, 0.82f, 0.6f);
         BitmapFont.DrawShadow(o, f.Phase, W * 0.5f, H - lb * 0.5f, pa, col, 0.95f);
-        string a = $"ALT {f.AltitudeKm:0} KM", m = f.Mach > 0 ? $"MACH {f.Mach:0.0}" : "MACH 0.0", tt = $"T+{MathF.Max(0f, t - 6.4f):0.0} S";
+        string a = $"ALT {f.AltitudeKm:0} KM", m = $"MACH {f.Mach:0.0}", tt = $"T+{MathF.Max(0f, t - 6.4f):0.0} S";
         BitmapFont.DrawShadow(o, a, 24 * u + BitmapFont.Width(a, pa) * 0.5f, lb * 0.5f, pa, new(0.5f, 0.9f, 1f), 0.9f);
         BitmapFont.DrawShadow(o, m, W * 0.5f, lb * 0.5f, pa, new(0.5f, 0.9f, 1f), 0.9f);
         BitmapFont.DrawShadow(o, tt, W - 24 * u - BitmapFont.Width(tt, pa) * 0.5f, lb * 0.5f, pa, new(0.5f, 0.9f, 1f), 0.9f);
-        BitmapFont.DrawShadow(o, "INMUNE HASTA EL IMPACTO", W * 0.5f, H - lb - 14 * u, 2.2f * u, new(0.6f, 1f, 0.7f), 0.5f + 0.4f * MathF.Sin(time * 5f));
+        BitmapFont.DrawShadow(o, Loc.T("INMUNE HASTA EL IMPACTO"), W * 0.5f, H - lb - 14 * u, 2.2f * u, new(0.6f, 1f, 0.7f), 0.5f + 0.4f * MathF.Sin(time * 5f));
     }
 
     /// <summary>Circular radar at the top-left, north up, centred on the flagship. Off-range ships pin to the rim.</summary>
@@ -299,13 +299,13 @@ public sealed class Hud
     /// <summary>Wave counter, score and the centre-screen banner (wave start, pickups).</summary>
     public void BuildStatus(List<float> o, World w, float time)
     {
-        float p = 2.7f * u; string a = $"NIVEL {w.Level}  OLEADA {w.Wave}/{w.MaxWaves}", b = $"PUNTOS {w.Score}", m = $"$ {w.MoneyEarned}";
+        float p = 2.7f * u; string a = Loc.T("NIVEL {0}  OLEADA {1}/{2}", w.Level, w.Wave, w.MaxWaves), b = Loc.T("PUNTOS {0}", w.Score), m = $"$ {w.MoneyEarned}";
         BitmapFont.DrawShadow(o, a, 24 * u + BitmapFont.Width(a, p) * 0.5f, 206 * u, p, new(1f, 0.85f, 0.4f), 0.95f);
         BitmapFont.DrawShadow(o, b, 24 * u + BitmapFont.Width(b, p) * 0.5f, 228 * u, p, new(1, 1, 1), 0.9f);
         BitmapFont.DrawShadow(o, m, 24 * u + BitmapFont.Width(m, p) * 0.5f, 250 * u, p, new(0.5f, 1f, 0.55f), 0.95f);
         float sy = 276 * u;
-        if (w.Player.Shield > 0) { string t = $"ANTIMISILES x{w.Player.Shield}"; BitmapFont.DrawShadow(o, t, 24 * u + BitmapFont.Width(t, p) * 0.5f, sy, p, new(0.4f, 0.9f, 1f), 0.95f); sy += 22 * u; }
-        if (w.Player.ArmorTime > 0) { string t = $"BLINDAJE {w.Player.ArmorTime:0}s"; BitmapFont.DrawShadow(o, t, 24 * u + BitmapFont.Width(t, p) * 0.5f, sy, p, new(0.85f, 0.6f, 1f), 0.95f); }
+        if (w.Player.Shield > 0) { string t = Loc.T("ANTIMISILES x{0}", w.Player.Shield); BitmapFont.DrawShadow(o, t, 24 * u + BitmapFont.Width(t, p) * 0.5f, sy, p, new(0.4f, 0.9f, 1f), 0.95f); sy += 22 * u; }
+        if (w.Player.ArmorTime > 0) { string t = Loc.T("BLINDAJE {0}s", w.Player.ArmorTime.ToString("0")); BitmapFont.DrawShadow(o, t, 24 * u + BitmapFont.Width(t, p) * 0.5f, sy, p, new(0.85f, 0.6f, 1f), 0.95f); }
         if (w.BannerTime > 0f && w.Banner.Length > 0)
         {
             float k = MathF.Min(1f, w.BannerTime / 0.6f), grow = 1f + 0.12f * (1f - MathF.Min(1f, (3f - w.BannerTime) * 4f));
@@ -315,12 +315,12 @@ public sealed class Hud
 
     public void BuildResult(List<float> o, bool victory, float time, int score = 0, int best = 0, int money = 0, int level = 1)
     {
-        BitmapFont.DrawShadow(o, victory ? "VICTORIA" : "DERROTA", W * 0.5f, H * 0.36f, 9 * u, victory ? new(1f, 0.85f, 0.3f) : new(1f, 0.35f, 0.35f), 1f);
-        BitmapFont.DrawShadow(o, $"PUNTOS {score}", W * 0.5f, H * 0.36f + 100 * u, 4f * u, new(1, 1, 1), 0.95f);
-        BitmapFont.DrawShadow(o, score >= best && score > 0 ? "NUEVO RECORD!" : $"RECORD {best}", W * 0.5f, H * 0.36f + 128 * u, 3f * u, new(1f, 0.85f, 0.3f), 0.9f);
-        BitmapFont.DrawShadow(o, "TOCA PARA CONTINUAR", W * 0.5f, H * 0.36f + 62 * u, 3.2f * u, new(1, 1, 1), 0.5f + 0.4f * MathF.Sin(time * 3f));
-        BitmapFont.DrawShadow(o, $"DINERO GANADO $ {money}", W * 0.5f, H * 0.36f + 156 * u, 3.4f * u, new(0.5f, 1f, 0.55f), 0.95f);
-        if (victory) BitmapFont.DrawShadow(o, level < Profile.Levels ? $"NIVEL {level + 1} DESBLOQUEADO" : "CAMPANA COMPLETADA", W * 0.5f, H * 0.36f + 182 * u, 3f * u, new(0.4f, 0.9f, 1f), 0.95f);
+        BitmapFont.DrawShadow(o, Loc.T(victory ? "VICTORIA" : "DERROTA"), W * 0.5f, H * 0.36f, 9 * u, victory ? new(1f, 0.85f, 0.3f) : new(1f, 0.35f, 0.35f), 1f);
+        BitmapFont.DrawShadow(o, Loc.T("PUNTOS {0}", score), W * 0.5f, H * 0.36f + 100 * u, 4f * u, new(1, 1, 1), 0.95f);
+        BitmapFont.DrawShadow(o, score >= best && score > 0 ? Loc.T("NUEVO RECORD!") : Loc.T("RECORD {0}", best), W * 0.5f, H * 0.36f + 128 * u, 3f * u, new(1f, 0.85f, 0.3f), 0.9f);
+        BitmapFont.DrawShadow(o, Loc.T("TOCA PARA CONTINUAR"), W * 0.5f, H * 0.36f + 62 * u, 3.2f * u, new(1, 1, 1), 0.5f + 0.4f * MathF.Sin(time * 3f));
+        BitmapFont.DrawShadow(o, Loc.T("DINERO GANADO $ {0}", money), W * 0.5f, H * 0.36f + 156 * u, 3.4f * u, new(0.5f, 1f, 0.55f), 0.95f);
+        if (victory) BitmapFont.DrawShadow(o, level < Profile.Levels ? Loc.T("NIVEL {0} DESBLOQUEADO", level + 1) : Loc.T("CAMPANA COMPLETADA"), W * 0.5f, H * 0.36f + 182 * u, 3f * u, new(0.4f, 0.9f, 1f), 0.95f);
         var c = victory ? new Vector3(1f, 0.82f, 0.25f) : new Vector3(0.9f, 0.15f, 0.18f);
         Add(o, W * 0.5f, H * 0.5f, W * 0.5f, H * 0.5f, 2, 0, c * 0.3f, 0.35f, 0);
         float pulse = 1f + 0.06f * MathF.Sin(time * 4f);

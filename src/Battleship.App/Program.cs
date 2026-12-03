@@ -15,8 +15,9 @@ namespace Battleship.App;
 /// <summary>The whole game: platform entry points (desktop Entry.cs, the iOS app) call <see cref="Run"/> with their own window.</summary>
 public static class GameMain
 {
-    public static int Run(Func<GameWindow> makeWindow)
+    public static int Run(Func<GameWindow> makeWindow, Func<GameWindow, IGpuRenderer>? makeRenderer = null, Action<Func<bool>, Func<bool>, Action>? frameDriver = null)
     {
+    if (Environment.GetEnvironmentVariable("BATTLESHIP_BAKE") != null) return BakeSeaAndExit();
     if (Environment.GetEnvironmentVariable("BATTLESHIP_SELFTEST") is { } dumpDir)
     {
         Directory.CreateDirectory(dumpDir);
@@ -31,8 +32,8 @@ public static class GameMain
         }
         return bad;
     }
-    using var window = makeWindow();
-    using var renderer = new Renderer(window.GetVulkanInstanceExtensions(), window.CreateSurface, window.DestroySurface, () => window.PixelSize,
+    var window = makeWindow();
+    IGpuRenderer renderer = makeRenderer?.Invoke(window) ?? new Renderer(window.GetVulkanInstanceExtensions(), window.CreateSurface, window.DestroySurface, () => window.PixelSize,
         new Ocean().ToSpirV(), new ShipToon().ToSpirV(), new UiSdf().ToSpirV(), new ShipPbr().ToSpirV());
 
     // Mobile tiers load reduced copies (assets/models/mobile, made with gltfpack from the full-HD originals) and smaller textures.
@@ -53,6 +54,26 @@ public static class GameMain
             for (var d = new DirectoryInfo(start); d != null; d = d.Parent)
             { var p = Path.Combine(d.FullName, "assets", rel); if (File.Exists(p)) return p; }
         return null;
+    }
+    // Kept out of the (huge) main method on purpose: Mono's arm64 AOT cannot encode some SIMD stack offsets once a method has too many locals.
+    static int BakeSeaAndExit()
+    {
+        var path = Environment.GetEnvironmentVariable("BATTLESHIP_BAKE")!; var sw = Stopwatch.StartNew();
+        SeaBake.Bake().Save(path); Console.WriteLine($"sea bake written to {path} in {sw.ElapsedMilliseconds} ms"); return 0;
+    }
+    static void InitSea(IGpuRenderer r)
+    {
+        // precomputed sea lighting: load the baked tiles + probe (or bake once if the asset is missing)
+        var path = FindAsset("fx/sea_bake.bin");
+        var bake = (path != null ? SeaBake.Load(path) : null) ?? SeaBake.Bake();
+        r.InitBakedSea(bake, new Battleship.Shaders.OceanBakedC().ToSpirV());
+    }
+    static void SetStrikeUniforms(ref Battleship.Render.SceneGlobals sg, in IcbmFrame cf, IcbmRun run)
+    {
+        // the sea's reaction to the strike: incoming warhead position, time to/since impact, sea-phase flag, ground zero
+        sg.Cin2 = new Vector4(cf.MissilePos.X, cf.MissilePos.Y, cf.MissilePos.Z, run.T - IcbmRun.ImpactT);
+        sg.Cin3 = new Vector4(cf.MissileDir.X, cf.MissileDir.Y, cf.MissileDir.Z, cf.Space ? 0f : 1f);
+        sg.Ult2 = new Vector4(run.Target.X, run.Target.Y, 0f, 0f);
     }
     GpuModel? jetModel = null;
     if (ModelPath("jet") is { } jetPath)
@@ -118,7 +139,7 @@ public static class GameMain
         Console.WriteLine($"carrier.glb loaded: {carrierModel.Source.VertexCount} verts, {carrierModel.Source.Indices.Length / 3} tris");
     }
     var swAudio = System.Diagnostics.Stopwatch.StartNew();
-    using var audio = new Audio();
+    var audio = new Audio();
     if (Environment.GetEnvironmentVariable("BATTLESHIP_PERF") != null) Console.WriteLine($"startup: audio synthesis {swAudio.ElapsedMilliseconds} ms");
     if (FindAsset("audio/cinematic_bg.wav") is { } bgMusic) audio.LoadMusic(bgMusic); else audio.SynthChoir();
     var menu = new Menu();
@@ -139,6 +160,7 @@ public static class GameMain
     renderer.InitBloomCompute(new Battleship.Shaders.BloomDownC().ToSpirV(), new Battleship.Shaders.BloomBlurHC().ToSpirV(), new Battleship.Shaders.BloomBlurVC().ToSpirV(), new Battleship.Shaders.BloomCompositeC().ToSpirV());
     renderer.InitOceanCompute(new Battleship.Shaders.OceanC().ToSpirV(), new Battleship.Shaders.OceanBlit().ToSpirV());
     renderer.InitBackdropCompute(new Battleship.Shaders.Ultimates.IcbmBackdropC().ToSpirV(), new Battleship.Shaders.Ultimates.IcbmBackdropBlit().ToSpirV());
+    InitSea(renderer);
     renderer.InitUiAtlas(ParticleAtlas.BuildIcons([FindAsset("ui/icon_cruiser.png"), FindAsset("ui/icon_torpedo.png"), FindAsset("ui/icon_missile.png"), FindAsset("ui/icon_jet.png")]));
     var particles = new ParticleBatch(); var particleData = new List<float>(); var particleCounts = new int[10];
     var instances = new List<float>();
@@ -163,7 +185,7 @@ public static class GameMain
     static float WrapPi(float a) { while (a > MathF.PI) a -= MathF.Tau; while (a < -MathF.PI) a += MathF.Tau; return a; }
 
     long pfLoop = 0, pfAudio = 0, pfDraw = 0, pfCpu = 0; int pfN = 0;
-    while (!window.ShouldClose)
+    bool FrameStep()
     {
         pfLoop = System.Diagnostics.Stopwatch.GetTimestamp();
         window.Pump();
@@ -184,7 +206,7 @@ public static class GameMain
             if (im != null) { instances.AddRange([0f, 0f, 0f, myaw, 1f, 0f, 0f, 0f]); batches.Add(new ModelBatch(im, 0, 1)); }
             renderer.SetParticles(default, new int[10]);
             renderer.Draw(cam.Build(0f, ih == 0 ? 1f : (float)iw / ih), default, default, CollectionsMarshal.AsSpan(batches), CollectionsMarshal.AsSpan(instances));
-            continue;
+            return true;
         }
         float t = (float)sw.Elapsed.TotalSeconds, rawDt = t - last, dt = Math.Min(rawDt, 0.05f); last = t;
         var (w, h) = window.PixelSize;
@@ -199,7 +221,7 @@ public static class GameMain
             var act = menu.Update(window.PointerEvents, w, h, window.WheelDelta);
             if (act is MenuAction.Back or MenuAction.Play or MenuAction.Resume or MenuAction.Restart) Quality.Save(menu);
             if (act != MenuAction.None) audio.Play(act is MenuAction.Play or MenuAction.Bought ? "confirm" : act == MenuAction.Denied ? "lose" : "click", act == MenuAction.Denied ? 0.35f : 1f);
-            if (act is MenuAction.Play or MenuAction.Restart) { world = World.CreateDefault(Environment.TickCount, menu.SelectedLevel); PreloadTierModels(menu.SelectedLevel); resultTime = 0; chase = null; resultPlayed = false; lastWave = 1; lastPickups = 0; seenProj.Clear(); seenFx.Clear(); window.SetTitle("Battleship"); window.PointerEvents.Clear(); window.KeyPressed.Clear(); continue; }
+            if (act is MenuAction.Play or MenuAction.Restart) { world = World.CreateDefault(Environment.TickCount, menu.SelectedLevel); PreloadTierModels(menu.SelectedLevel); resultTime = 0; chase = null; resultPlayed = false; lastWave = 1; lastPickups = 0; seenProj.Clear(); seenFx.Clear(); window.SetTitle("Battleship"); window.PointerEvents.Clear(); window.KeyPressed.Clear(); return true; }
             if (act == MenuAction.Quit) window.ShouldClose = true;
             window.PointerEvents.Clear(); window.KeyPressed.Clear(); window.Down.Clear();
         }
@@ -275,8 +297,8 @@ public static class GameMain
         {
             resultTime += dt; world.Update(dt);
             if (resultTime > 1.5f && (window.KeyPressed.Contains(SDL.Keycode.R) || window.PointerEvents.Any(e => e.Kind == PointerKind.Down)))
-            { menu.OpenLevels(); window.PointerEvents.Clear(); window.KeyPressed.Clear(); resultTime = 0; continue; }
-            if (resultTime < dt * 2) window.SetTitle(world.Victory ? "Battleship - VICTORIA (toca para continuar)" : "Battleship - DERROTA (toca para continuar)");
+            { menu.OpenLevels(); window.PointerEvents.Clear(); window.KeyPressed.Clear(); resultTime = 0; return true; }
+            if (resultTime < dt * 2) window.SetTitle(Loc.T(world.Victory ? "Battleship - VICTORIA (toca para continuar)" : "Battleship - DERROTA (toca para continuar)"));
         }
 
         // Camera: tactical top-down, or a low chase view behind the player's torpedo / missile
@@ -488,7 +510,7 @@ public static class GameMain
             sg.Ult1 = new Vector4(mpos.X, mpos.Y, dv.X, dv.Y);
             sg.Cin0 = new Vector4(cf4.Space ? 1f : 0f, cf4.Thrust, cf4.Plasma, cf4.Flash);
             sg.Cin1 = new Vector4(IcbmRun.Sun, cf4.BayGlow);
-            sg.Cin2 = new Vector4(cf4.MissilePos, 0f); sg.Cin3 = new Vector4(cf4.MissileDir, 0f);
+            SetStrikeUniforms(ref sg, cf4, run);
             sg.Cin4 = new Vector4(cf4.Letterbox, cf4.Wipe, cf4.Reticle, cf4.Shock);
             sg.Cin5 = new Vector4(IcbmRun.EarthC, IcbmRun.SpaceR);
             sg.Cin6 = new Vector4(ip.X, ip.Y, cf4.Speed, 0f);
@@ -500,6 +522,7 @@ public static class GameMain
             renderer.LayerMask = lm;
         }
         else { renderer.ActiveBackdrop = -1; renderer.LayerMask = ulong.MaxValue; }
+        renderer.BakedSea = cin is null;   // baked sea lighting everywhere except the strike cinematic
         {
             int si = 0; Array.Clear(renderer.Shadows);
             foreach (var sh in world.Ships)
@@ -519,9 +542,15 @@ public static class GameMain
         }
         if (snapAt.Count > 0 && t >= snapAt[0]) { snapAt.RemoveAt(0); renderer.SnapshotPath = $"/tmp/snap_{snapN++}_T{(world.Icbm?.T ?? 0f):0.0}.raw"; }
         { long d0 = System.Diagnostics.Stopwatch.GetTimestamp(); pfCpu += d0 - pfLoop; renderer.Draw(sg, CollectionsMarshal.AsSpan(mesh.Data), CollectionsMarshal.AsSpan(ui), CollectionsMarshal.AsSpan(batches), CollectionsMarshal.AsSpan(instances)); pfDraw += System.Diagnostics.Stopwatch.GetTimestamp() - d0; pfN++; }
+        return true;
     }
 
-    Quality.Save(menu); Profile.Save();
+    void Shutdown() { Quality.Save(menu); Profile.Save(); audio.Dispose(); renderer.Dispose(); window.Dispose(); }
+    if (frameDriver != null) { frameDriver(FrameStep, () => window.ShouldClose, Shutdown); return 0; }   // browser: the page calls FrameStep from requestAnimationFrame, nothing may be disposed here
+    while (!window.ShouldClose) FrameStep();
+    Shutdown();
+
+
     return 0;
 
     }

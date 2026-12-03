@@ -6,7 +6,7 @@ namespace Battleship.Render;
 /// <summary>Post chain: scene → offscreen target, half-res bright+blurH, blurV, then composite into the swapchain pass (UI draws on top).</summary>
 public sealed unsafe partial class Renderer
 {
-    bool haveBloom; public bool BloomEnabled = true;
+    bool haveBloom; bool bloomEnabled = true; public bool BloomEnabled { get => bloomEnabled; set => bloomEnabled = value; }
     RenderPass scenePass, bloomPass;
     Image sceneImg, bloomAImg, bloomBImg; DeviceMemory sceneMem, bloomAMem, bloomBMem; ImageView sceneView, bloomAView, bloomBView;
     Framebuffer sceneFb, bloomAFb, bloomBFb; Extent2D bloomExtent;
@@ -15,7 +15,7 @@ public sealed unsafe partial class Renderer
 
     // ── compute bloom: quarter-res RGBA32F buffers, three dispatches (threshold+downsample, blur H, blur V) ──
     /// <summary>True when the compute bloom is active (falls back to the three render passes if compute setup failed or BATTLESHIP_GFXBLOOM is set).</summary>
-    public bool ComputeBloom;
+    bool computeBloom; public bool ComputeBloom { get => computeBloom; set => computeBloom = value; }
     ShaderModule cDownM, cHM, cVM, cCompM; Pipeline cDownP, cHP, cVP, cCompP;
     DescriptorSetLayout cdsl; PipelineLayout clayout; DescriptorPool cpool; DescriptorSet[] cSets = new DescriptorSet[Frames * 3]; DescriptorSet setCompC;
     Silk.NET.Vulkan.Buffer cbufA, cbufB; DeviceMemory cmemA, cmemB; uint qw, qh;
@@ -52,10 +52,10 @@ public sealed unsafe partial class Renderer
         catch (Exception e) { Console.WriteLine("compute bloom unavailable, using render passes: " + e.Message); ComputeBloom = false; }
     }
 
-    Pipeline MakeComputePipeline(ShaderModule m)
+    Pipeline MakeComputePipeline(ShaderModule m, PipelineLayout? layoutOverride = null)
     {
         var name = (byte*)SilkMarshal.StringToPtr("Main");
-        var ci = new ComputePipelineCreateInfo { SType = StructureType.ComputePipelineCreateInfo, Layout = clayout, Stage = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.ComputeBit, Module = m, PName = name } };
+        var ci = new ComputePipelineCreateInfo { SType = StructureType.ComputePipelineCreateInfo, Layout = layoutOverride ?? clayout, Stage = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.ComputeBit, Module = m, PName = name } };
         Check(vk.CreateComputePipelines(device, default, 1, &ci, null, out var p), "vkCreateComputePipelines");
         SilkMarshal.Free((nint)name);
         return p;
@@ -233,7 +233,7 @@ public sealed unsafe partial class Renderer
     void DisposeBloom()
     {
         if (!haveBloom) return;
-        DisposeOceanCompute();
+        DisposeOceanCompute(); DisposeBakedSea();
         if (ComputeBloom)
         {
             vk.DestroyPipeline(device, cDownP, null); vk.DestroyPipeline(device, cHP, null); vk.DestroyPipeline(device, cVP, null); vk.DestroyPipeline(device, cCompP, null);
@@ -250,7 +250,7 @@ public sealed unsafe partial class Renderer
 {
     // ── compute ocean: half-resolution packed RGBA8 buffer per frame in flight, upsampled by a cheap blit in the scene pass ──
     /// <summary>True when the ocean is evaluated by compute at half resolution.</summary>
-    public bool ComputeOcean;
+    bool computeOcean; public bool ComputeOcean { get => computeOcean; set => computeOcean = value; }
     ShaderModule oCompM, oBlitVsM, oBlitFsM; Pipeline oCompP, oBlitP;
     Silk.NET.Vulkan.Buffer[] obuf = new Silk.NET.Vulkan.Buffer[Frames]; DeviceMemory[] omem = new DeviceMemory[Frames];
     DescriptorSet[] oCSet = new DescriptorSet[Frames], oBSet = new DescriptorSet[Frames];
@@ -291,11 +291,12 @@ public sealed unsafe partial class Renderer
             vk.UpdateDescriptorSets(device, 4, wr, 0, null);
             WriteSet(oBSet[f], db, bloomAView, bloomAView, bloomAView);
         }
+        if (bakedReady) WriteBakedSets();
     }
 
     // The planet backdrop of the ICBM strike reuses the ocean's half-resolution buffer and sets (the two are never drawn in the same frame)
     /// <summary>True when the space backdrop is shaded by compute at half resolution.</summary>
-    public bool ComputeBackdrop;
+    bool computeBackdrop; public bool ComputeBackdrop { get => computeBackdrop; set => computeBackdrop = value; }
     ShaderModule bCompM, bBlitM; Pipeline bCompP, bBlitP;
 
     public void InitBackdropCompute(byte[] backdropC, byte[] blit)
@@ -319,14 +320,91 @@ public sealed unsafe partial class Renderer
     }
 
     /// <summary>Runs before the scene pass: shades the sea at half resolution and makes the result visible to the fragment stage.</summary>
-    void RecordOceanCompute(CommandBuffer cmd, Pipeline pipe)
+    void RecordOceanCompute(CommandBuffer cmd, Pipeline pipe, DescriptorSet? setOverride = null, PipelineLayout? layoutOverride = null)
     {
         float ow = MathF.Floor((sceneExtent.Width + 1) * 0.5f), oh = MathF.Floor((sceneExtent.Height + 1) * 0.5f);
-        var set = oCSet[frame];
+        var set = setOverride ?? oCSet[frame]; var lay = layoutOverride ?? clayout;
         vk.CmdBindPipeline(cmd, PipelineBindPoint.Compute, pipe);
-        vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, clayout, 0, 1, &set, 0, null);
+        vk.CmdBindDescriptorSets(cmd, PipelineBindPoint.Compute, lay, 0, 1, &set, 0, null);
         vk.CmdDispatch(cmd, ((uint)ow + 7) / 8, ((uint)oh + 7) / 8, 1);
         var bar = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.ShaderWriteBit, DstAccessMask = AccessFlags.ShaderReadBit };
         vk.CmdPipelineBarrier(cmd, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.FragmentShaderBit, 0, 1, &bar, 0, null, 0, null);
+    }
+}
+
+public sealed unsafe partial class Renderer
+{
+    // ── precomputed sea lighting: baked wave tiles (slope / height / sun visibility x cavity) + an SH sky-irradiance probe ──
+    /// <summary>Set by the game: false while the strike cinematic plays, which keeps the analytic ocean.</summary>
+    bool bakedSea = true; public bool BakedSea { get => bakedSea; set => bakedSea = value; }
+    bool bakedReady; SeaBake? bake;
+    Image bkImgL, bkImgH; DeviceMemory bkMemL, bkMemH; ImageView bkViewL, bkViewH;
+    DescriptorSetLayout bkDsl; PipelineLayout bkLayout; DescriptorPool bkPool; DescriptorSet[] bkSet = new DescriptorSet[Frames];
+    ShaderModule bkM; Pipeline bkP;
+
+    bool UseBakedSea(bool backdrop) => bakedReady && BakedSea && !backdrop;
+
+    public void InitBakedSea(SeaBake b, byte[] oceanBakedSpirv)
+    {
+        if (!ComputeOcean || Environment.GetEnvironmentVariable("BATTLESHIP_BAKEDSEA") == "0") return;
+        try
+        {
+            bake = b;
+            CreateTexture(new CpuImage(SeaBake.N, SeaBake.N, b.Low), false, out bkImgL, out bkMemL, out bkViewL);
+            CreateTexture(new CpuImage(SeaBake.N, SeaBake.N, b.High), false, out bkImgH, out bkMemH, out bkViewH);
+            var bd = stackalloc DescriptorSetLayoutBinding[4];
+            bd[0] = new DescriptorSetLayoutBinding { Binding = 0, DescriptorType = DescriptorType.UniformBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit };
+            bd[1] = new DescriptorSetLayoutBinding { Binding = 1, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit };
+            bd[2] = new DescriptorSetLayoutBinding { Binding = 2, DescriptorType = DescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit };
+            bd[3] = new DescriptorSetLayoutBinding { Binding = 3, DescriptorType = DescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = ShaderStageFlags.ComputeBit };
+            var dli = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 4, PBindings = bd };
+            Check(vk.CreateDescriptorSetLayout(device, &dli, null, out bkDsl), "vkCreateDescriptorSetLayout(baked sea)");
+            var l = bkDsl; var pli = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &l };
+            Check(vk.CreatePipelineLayout(device, &pli, null, out bkLayout), "vkCreatePipelineLayout(baked sea)");
+            var ps = stackalloc DescriptorPoolSize[3];
+            ps[0] = new DescriptorPoolSize(DescriptorType.UniformBuffer, Frames); ps[1] = new DescriptorPoolSize(DescriptorType.CombinedImageSampler, Frames * 2); ps[2] = new DescriptorPoolSize(DescriptorType.StorageBuffer, Frames);
+            var dpi = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo, MaxSets = Frames, PoolSizeCount = 3, PPoolSizes = ps };
+            Check(vk.CreateDescriptorPool(device, &dpi, null, out bkPool), "vkCreateDescriptorPool(baked sea)");
+            var ls = stackalloc DescriptorSetLayout[Frames]; for (int i = 0; i < Frames; i++) ls[i] = bkDsl;
+            var ai = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = bkPool, DescriptorSetCount = Frames, PSetLayouts = ls };
+            fixed (DescriptorSet* bs = bkSet) Check(vk.AllocateDescriptorSets(device, &ai, bs), "vkAllocateDescriptorSets(baked sea)");
+            bkM = MakeModule(oceanBakedSpirv); bkP = MakeComputePipeline(bkM, bkLayout);
+            bakedReady = true;
+            WriteBakedSets();
+        }
+        catch (Exception e) { Console.WriteLine("baked sea unavailable, using the analytic ocean: " + e.Message); bakedReady = false; }
+    }
+
+    void WriteBakedSets()
+    {
+        ulong size = (ulong)((extent.Width + 1) / 2 + 1) * ((extent.Height + 1) / 2 + 1) * 4;
+        for (int f = 0; f < Frames; f++)
+        {
+            var du = new DescriptorBufferInfo(ubo[f], 0, (ulong)sizeof(SceneGlobals)); var db = new DescriptorBufferInfo(obuf[f], 0, size);
+            var dl = new DescriptorImageInfo(texSampler, bkViewL, ImageLayout.ShaderReadOnlyOptimal); var dh = new DescriptorImageInfo(texSampler, bkViewH, ImageLayout.ShaderReadOnlyOptimal);
+            var wr = stackalloc WriteDescriptorSet[4]; var set = bkSet[f];
+            wr[0] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &du };
+            wr[1] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &dl };
+            wr[2] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 2, DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &dh };
+            wr[3] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = 3, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &db };
+            vk.UpdateDescriptorSets(device, 4, wr, 0, null);
+        }
+    }
+
+    /// <summary>Scroll offsets for the two wave tiles, the chop tile's rotation and the baked probe, all computed on the CPU once per frame.</summary>
+    void SetBakedConstants(ref SceneGlobals g, float t)
+    {
+        const float rot = 0.9f;
+        g.Oc0 = new System.Numerics.Vector4(t * 0.0265f, t * 0.0159f, t * 0.043f, t * 0.0258f);   // ~1.7 and ~0.7 world units per second along the wind
+        g.Oc1 = new System.Numerics.Vector4(MathF.Cos(rot), MathF.Sin(rot), 0, 0);
+        var s = bake!.Sh;
+        g.Sh0 = new(s[0], 0); g.Sh1 = new(s[1], 0); g.Sh2 = new(s[2], 0); g.Sh3 = new(s[3], 0); g.Sh4 = new(s[4], 0); g.Sh5 = new(s[5], 0); g.Sh6 = new(s[6], 0); g.Sh7 = new(s[7], 0); g.Sh8 = new(s[8], 0);
+    }
+
+    void DisposeBakedSea()
+    {
+        if (!bakedReady) return;
+        vk.DestroyPipeline(device, bkP, null); vk.DestroyShaderModule(device, bkM, null); vk.DestroyPipelineLayout(device, bkLayout, null); vk.DestroyDescriptorPool(device, bkPool, null); vk.DestroyDescriptorSetLayout(device, bkDsl, null);
+        vk.DestroyImageView(device, bkViewL, null); vk.DestroyImageView(device, bkViewH, null); vk.DestroyImage(device, bkImgL, null); vk.DestroyImage(device, bkImgH, null); vk.FreeMemory(device, bkMemL, null); vk.FreeMemory(device, bkMemH, null);
     }
 }
